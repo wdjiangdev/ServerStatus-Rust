@@ -50,14 +50,20 @@
       <input id="h-loc" placeholder="位置，如 cn / 🏠" />
       <input id="h-type" placeholder="类型，如 kvm" />
       <input id="h-labels" placeholder='标签，如 os=debian;ndd=2027/01/01;spec=2C/4G' />
+      <input id="h-group" placeholder="分组，如 Oracle / Azure，留空=未分组" />
+      <label>月流量上限(GB，0=不限) <input id="h-limit" type="number" min="0" step="1" value="0" style="width:80px" /></label>
+      <select id="h-limit-type"><option value="max">max（上下行较大者）</option><option value="sum">sum（上下行之和）</option></select>
+      <input id="h-remark" placeholder="私密备注（仅后台可见）" />
+      <input id="h-public-remark" placeholder="公开备注（首页显示）" />
       <label>月流起始日 <input id="h-month" type="number" min="1" max="31" value="1" style="width:60px" /></label>
       <label><input id="h-notify" type="checkbox" checked /> 告警</label>
       <label><input id="h-disabled" type="checkbox" /> 禁用</label>
       <button onclick="saveHost()">保存节点（新增或修改）</button>
       <button onclick="clearHostForm()">清空表单</button>
     </div>
-    <p class="muted">点“编辑”把一行填进表单再保存；改名不支持，删了重建。删节点不会删它的历史曲线，stats.json 里旧数据 60 秒后随保存刷新。</p>
-    <table><thead><tr><th>name</th><th>alias</th><th>位置</th><th>类型</th><th>标签</th><th>告警/禁用</th><th>操作</th></tr></thead><tbody id="hosts"></tbody></table>
+    <p class="muted">点“编辑”把一行填进表单再保存；改名不支持，删了重建。删节点不会删它的历史曲线，stats.json 里旧数据 60 秒后随保存刷新。月上限按月流起始日重置，超限只显示、不告警。</p>
+    <div class="row" id="groupTabs"></div>
+    <table><thead><tr><th>name</th><th>alias</th><th>分组</th><th>位置</th><th>类型</th><th>月上限</th><th>备注</th><th>标签</th><th>告警/禁用</th><th>操作</th></tr></thead><tbody id="hosts"></tbody></table>
   </div>
 
   <div class="card">
@@ -108,6 +114,8 @@
 let token = sessionStorage.getItem('ssr_token') || '';
 let hosts = [], groups = [];
 let lastInstall = '';
+let adminGroup = ''; // ''=全部，'__none__'=未分组，其余=分组名
+let statsByName = {}; // name -> {monthIn, monthOut}，取自公开 stats.json
 
 async function api(path, opts={}) {
   const r = await fetch(path, {
@@ -148,9 +156,37 @@ async function loadAll(){
   document.getElementById('n-token').value = nv.tgbot_bot_token || '';
   document.getElementById('n-chat').value = nv.tgbot_chat_id || '';
   document.getElementById('n-title').value = nv.tgbot_title || '';
-  document.getElementById('hosts').innerHTML = hosts.map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.alias)}</td><td>${esc(x.location)}</td><td>${esc(x.type)}</td><td>${esc(x.labels)}</td><td>${x.notify?'告警':''} ${x.disabled?'禁用':''}</td><td><button onclick='editHost(${JSON.stringify(x.name)})'>编辑</button> <button onclick='delHost(${JSON.stringify(x.name)})'>删除</button></td></tr>`).join('');
+  try{
+    const s = await (await fetch('/json/stats.json')).json();
+    statsByName = {};
+    for(const sv of (s.servers||[])) statsByName[sv.name] = {monthIn: Math.max(0,(sv.network_in||0)-(sv.last_network_in||0)), monthOut: Math.max(0,(sv.network_out||0)-(sv.last_network_out||0))};
+  }catch(e){ statsByName = {}; }
+  renderHosts();
+  renderGroupTabs();
   document.getElementById('groups').innerHTML = groups.map(x=>`<tr><td>${esc(x.gid)}</td><td>${esc(x.location)}</td><td>${esc(x.type)}</td><td><button onclick='delGroup(${JSON.stringify(x.gid)})'>删除</button></td></tr>`).join('');
   document.getElementById('i-host').innerHTML = hosts.map(x=>`<option value="${esc(x.name)}">${esc(x.name)} (${esc(x.alias)})</option>`).join('') + groups.map(x=>`<option value="g:${esc(x.gid)}">分组 ${esc(x.gid)}</option>`).join('');
+}
+function fmtBytes(b){ if(b==null||isNaN(b)) return '-'; const u=['B','K','M','G','T']; let i=0, v=b; while(v>=1024 && i<u.length-1){ v/=1024; i++; } return (v>=100?Math.round(v):v.toFixed(1))+u[i]; }
+function limitCell(x){
+  const lim = x.traffic_limit||0;
+  if(!lim) return '不限';
+  const st = statsByName[x.name]||{monthIn:0,monthOut:0};
+  const used = (x.traffic_limit_type==='sum') ? st.monthIn+st.monthOut : Math.max(st.monthIn,st.monthOut);
+  const pct = Math.round(used*100/lim);
+  return `${fmtBytes(used)}/${fmtBytes(lim)} · ${pct}%` + (pct>=100 ? ' 超限' : '');
+}
+function renderGroupTabs(){
+  const gs = [...new Set(hosts.map(h=>h.group||''))].sort();
+  const tabs = [{k:'', t:'全部'}, ...gs.map(g=>({k:g||'__none__', t:g||'未分组'}))];
+  document.getElementById('groupTabs').innerHTML = tabs.map(x=>`<button onclick="setAdminGroup(${JSON.stringify(x.k)})" style="${x.k===adminGroup?'font-weight:bold;background:#ddd':''}">${esc(x.t)}</button>`).join('');
+}
+function setAdminGroup(k){ adminGroup=k; renderHosts(); renderGroupTabs(); }
+function renderHosts(){
+  const list = hosts.filter(h=>!adminGroup || (adminGroup==='__none__' ? !h.group : h.group===adminGroup));
+  document.getElementById('hosts').innerHTML = list.map(x=>{
+    const remark = [x.public_remark?('公开：'+esc(x.public_remark)):'', x.remark?('私密：'+esc(x.remark)):''].filter(Boolean).join('<br>');
+    return `<tr><td>${esc(x.name)}</td><td>${esc(x.alias)}</td><td>${esc(x.group||'')}</td><td>${esc(x.location)}</td><td>${esc(x.type)}</td><td>${limitCell(x)}</td><td>${remark}</td><td>${esc(x.labels)}</td><td>${x.notify?'告警':''} ${x.disabled?'禁用':''}</td><td><button onclick='editHost(${JSON.stringify(x.name)})'>编辑</button> <button onclick='delHost(${JSON.stringify(x.name)})'>删除</button></td></tr>`;
+  }).join('');
 }
 function hostForm(){
   return {
@@ -160,6 +196,11 @@ function hostForm(){
     location: document.getElementById('h-loc').value,
     type: document.getElementById('h-type').value,
     labels: document.getElementById('h-labels').value,
+    group: document.getElementById('h-group').value.trim(),
+    traffic_limit: Math.round(parseFloat(document.getElementById('h-limit').value||'0')*1073741824),
+    traffic_limit_type: document.getElementById('h-limit-type').value,
+    remark: document.getElementById('h-remark').value,
+    public_remark: document.getElementById('h-public-remark').value,
     monthstart: parseInt(document.getElementById('h-month').value||'1',10),
     notify: document.getElementById('h-notify').checked,
     disabled: document.getElementById('h-disabled').checked,
@@ -180,6 +221,10 @@ function editHost(name){
   document.getElementById('h-name').value=x.name; document.getElementById('h-pass').value='';
   document.getElementById('h-alias').value=x.alias||''; document.getElementById('h-loc').value=x.location||'';
   document.getElementById('h-type').value=x.type||''; document.getElementById('h-labels').value=x.labels||'';
+  document.getElementById('h-group').value=x.group||'';
+  document.getElementById('h-limit').value=Math.round(((x.traffic_limit||0)/1073741824)*100)/100;
+  document.getElementById('h-limit-type').value=x.traffic_limit_type||'max';
+  document.getElementById('h-remark').value=x.remark||''; document.getElementById('h-public-remark').value=x.public_remark||'';
   document.getElementById('h-month').value=x.monthstart||1; document.getElementById('h-notify').checked=!!x.notify;
   document.getElementById('h-disabled').checked=!!x.disabled;
   window.scrollTo({top:0, behavior:'smooth'});
@@ -189,7 +234,8 @@ async function delHost(name){
   try{ await api('/api/admin/hosts/'+encodeURIComponent(name), {method:'DELETE'}); await loadAll(); }catch(e){ alert('删除失败：'+e.message); }
 }
 function clearHostForm(){
-  for(const id of ['h-name','h-pass','h-alias','h-loc','h-type','h-labels']) document.getElementById(id).value='';
+  for(const id of ['h-name','h-pass','h-alias','h-loc','h-type','h-labels','h-group','h-remark','h-public-remark']) document.getElementById(id).value='';
+  document.getElementById('h-limit').value=0; document.getElementById('h-limit-type').value='max';
   document.getElementById('h-month').value=1; document.getElementById('h-notify').checked=true; document.getElementById('h-disabled').checked=false;
 }
 async function addGroup(){

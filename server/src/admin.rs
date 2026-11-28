@@ -88,6 +88,24 @@ pub struct HostInput {
     pub disabled: bool,
     #[serde(default)]
     pub labels: String,
+    #[serde(default)]
+    pub group: String,
+    #[serde(default)]
+    pub traffic_limit: u64,
+    #[serde(default)]
+    pub traffic_limit_type: String,
+    #[serde(default)]
+    pub remark: String,
+    #[serde(default)]
+    pub public_remark: String,
+}
+
+fn normalize_limit_type(s: &str) -> String {
+    if s == "sum" {
+        "sum".to_string()
+    } else {
+        "max".to_string()
+    }
 }
 
 fn default_monthstart() -> u32 {
@@ -132,6 +150,11 @@ pub async fn create_host(
         notify: input.notify,
         disabled: input.disabled,
         labels: input.labels,
+        group: input.group,
+        traffic_limit: input.traffic_limit,
+        traffic_limit_type: normalize_limit_type(&input.traffic_limit_type),
+        remark: input.remark,
+        public_remark: input.public_remark,
         ..Default::default()
     };
     match apply_config(|cfg| {
@@ -178,6 +201,11 @@ pub async fn update_host(
         h.notify = input.notify;
         h.disabled = input.disabled;
         h.labels = input.labels;
+        h.group = input.group;
+        h.traffic_limit = input.traffic_limit;
+        h.traffic_limit_type = normalize_limit_type(&input.traffic_limit_type);
+        h.remark = input.remark;
+        h.public_remark = input.public_remark;
         Ok(())
     }) {
         Ok(cfg) => (StatusCode::OK, Json(json!({ "code": 0, "hosts": cfg.hosts }))).into_response(),

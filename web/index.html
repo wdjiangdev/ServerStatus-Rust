@@ -20,6 +20,21 @@
 <body>
     <noscript>You need to enable JavaScript to run this app.</noscript>
     <div id="root"></div>
+    <script>
+    // 分组页签（fork 补丁，见 ADMIN.md）：读 stats.json 取分组列表，点页签改
+    // window.__ssrGroup，main.*.js 的表格按它过滤；React 每秒轮询重渲染即生效。
+    (function(){var box=document.createElement('div');box.id='ssr-group-tabs';
+    box.style.cssText='max-width:80rem;margin:10px auto 0;padding:0 8px;display:flex;flex-wrap:wrap;gap:6px;';
+    document.body.insertBefore(box,document.getElementById('root'));
+    var cur='';window.__ssrGroup='';
+    function render(gs){box.innerHTML='';var tabs=[{k:'',t:'全部'}].concat(gs.map(function(g){return{k:g,t:g}}));
+    tabs.forEach(function(x){var b=document.createElement('button');b.textContent=x.t;
+    b.style.cssText='padding:4px 14px;border-radius:999px;border:1px solid #6b7280;background:#4b5563;color:#f3f4f6;cursor:pointer;font-size:13px;'+(x.k===cur?'font-weight:700;background:#1f2937;border-color:#f3f4f6;':'');
+    b.onclick=function(){cur=x.k;window.__ssrGroup=x.k;render(gs)};box.appendChild(b)});}
+    async function load(){try{var j=await(await fetch('json/stats.json')).json();
+    var gs=[...new Set((j.servers||[]).map(function(s){return s.group||''}).filter(Boolean))].sort();
+    render(gs);}catch(e){}}load();setInterval(load,30000);})();
+    </script>
 </body>
 
 </html>

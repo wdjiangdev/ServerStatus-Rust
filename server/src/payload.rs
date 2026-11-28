@@ -86,6 +86,15 @@ pub struct HostStat {
     pub gid: String,
     #[serde(default = "Default::default")]
     pub weight: u64,
+    // 分组 / 月流量上限 / 公开备注（随 stats.json 下发；私密 remark 不进这里）
+    #[serde(default = "Default::default")]
+    pub group: String,
+    #[serde(default = "u64::default")]
+    pub traffic_limit: u64,
+    #[serde(default = "Default::default")]
+    pub traffic_limit_type: String,
+    #[serde(default = "Default::default")]
+    pub public_remark: String,
 
     // user data
     #[serde(skip_deserializing)]

@@ -298,13 +298,17 @@ pub async fn get_detail(
 ) -> Response {
     let resp = G_STATS_MGR.get().unwrap().get_stats();
     let o = resp.lock().unwrap();
+    let cfg = crate::config_snapshot();
 
     let mut table = Table::new();
     table.set_titles(row![
         "#",
         "Id",
         "节点名",
+        "分组",
         "位置",
+        "月流量上限",
+        "备注",
         "在线时间",
         "IP",
         "系统信息",
@@ -312,6 +316,41 @@ pub async fn get_detail(
         "磁盘信息"
     ]);
     for (idx, host) in o.servers.iter().enumerate() {
+        // 月流量上限：已用（max/sum 口径）/ 上限 · 百分比；0=不限
+        let month_in = host.network_in.saturating_sub(host.last_network_in);
+        let month_out = host.network_out.saturating_sub(host.last_network_out);
+        let month_used = if host.traffic_limit_type == "sum" {
+            month_in + month_out
+        } else {
+            month_in.max(month_out)
+        };
+        let limit_str = if host.traffic_limit > 0 {
+            format!(
+                "{}/{} · {}%",
+                bytes2human(month_used, 2, host.si),
+                bytes2human(host.traffic_limit, 2, host.si),
+                month_used * 100 / host.traffic_limit
+            )
+        } else {
+            "不限".to_string()
+        };
+        // 备注（私密 remark 只从 config 取，stats.json 里没有）
+        let remark_str = cfg
+            .hosts
+            .iter()
+            .find(|h| h.name == host.name)
+            .map(|h| {
+                let mut parts: Vec<&str> = vec![];
+                if !h.public_remark.is_empty() {
+                    parts.push(h.public_remark.as_str());
+                }
+                if !h.remark.is_empty() {
+                    parts.push(h.remark.as_str());
+                }
+                parts.join("\n")
+            })
+            .unwrap_or_default();
+
         let sys_info = host
             .sys_info
             .as_ref()
@@ -377,7 +416,10 @@ pub async fn get_detail(
                 idx.to_string(),
                 host.name,
                 host.alias,
+                host.group,
                 host.location,
+                limit_str,
+                remark_str,
                 host.uptime_str,
                 ip_info.query,
                 sys_info,
@@ -389,7 +431,10 @@ pub async fn get_detail(
                 idx.to_string(),
                 host.name,
                 host.alias,
+                host.group,
                 host.location,
+                limit_str,
+                remark_str,
                 host.uptime_str,
                 "xx.xx.xx.xx".to_string(),
                 sys_info,

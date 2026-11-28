@@ -93,3 +93,36 @@ cargo build --release -p stat_server
 ./target/release/stat_server -c config.toml
 # 再开一个终端：curl 上报或跑 stat_client，看 /admin 新增节点后能否上线
 ```
+
+## Komari 三项对照实现（2026-11-28，用户要的分组/月流量上限/备注）
+
+Komari 侧的事实（直读 azjp03 `/opt/komari/data/komari.db`）：
+- `clients.group`：自由字符串，首页页签按它筛（Azure/Alice/Oracle/WAP）
+- `clients.traffic_limit`（字节，0=不限）+ `traffic_limit_type`（max 取上下行较大者 / sum 取和）
+- `clients.remark`（私密）+ `clients.public_remark`（公开）
+- 延迟是 `ping_tasks` 5 个 TCP 任务（江苏/苏州三网，60 秒），与这三项无关
+
+SSR 侧实现（本 fork）：
+- `Host` 新增字段：`group: String`（默认 ""）、`traffic_limit: u64`（字节，0=不限）、
+  `traffic_limit_type: String`（"max"/"sum"，默认 "max"）、`remark: String`（私密）、
+  `public_remark: String`（公开）。`HostStat` 同样加前四项（`remark` 除外，永不进 stats.json）。
+- 月用量沿用现成的 `network_in - last_network_in`（monthstart 1 号重置），上限百分比由
+  展示层算：max 取上下行较大者，sum 取上下行之和。超限只显示，不自动告警。
+- 动态注册的组（`hosts_group`）仍走 `gid`；`inst_host` 时把新主机 `group` 设为 `gid`，
+  这样一键注册的节点自动带上分组。
+- **不要复用 `gid` 做分组展示**：`gid` 是动态注册的鉴权分组，上报的 `stat_t.gid`
+  对不上主机 `gid` 时服务端会丢弃该次上报。
+
+### 首页（React 打包产物）的改法
+
+首页 `web/static/js/main.*.js` 是上游预编译产物、无源码，三项显示靠打补丁
+（脚本 `tools/patch_homepage.py`，对原文做精确字符串替换，匹配不到就报错退出，
+不静默跳过；打补丁前备份原文件为 `main.*.js.orig`）：
+- 月流量格：月流量调用点 `uw(e,e.network_in-e.last_network_in,e.network_out-e.last_network_out)`
+  改为 `uwCap(...)`，`uwCap` 在 `uw` 定义前插入：原样调 `uw` 再追加一行
+  `已用/上限 · 百分比`（仅 `e.traffic_limit>0` 时显示）。实时流量与总流量两个 `uw` 调用点不动。
+- 名字格：`fw(e)` 末尾追加分组小 pill（`e.group` 非空时）与公开备注小字
+  （`e.public_remark` 非空时）。
+- 分组页签：`t.servers.map((` 前加 filter，读 `window.__ssrGroup`（空=全部）；
+  `web/index.html` 注入页签脚本：fetch `json/stats.json` 取分组列表渲染页签，
+  点击改全局变量，React 每秒轮询重渲染即生效。未分组的节点归到“未分组”。

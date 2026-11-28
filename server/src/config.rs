@@ -12,6 +12,9 @@ use crate::notifier;
 fn default_as_true() -> bool {
     true
 }
+fn default_limit_type() -> String {
+    "max".to_string()
+}
 fn default_grpc_addr() -> String {
     "0.0.0.0:9394".to_string()
 }
@@ -43,6 +46,20 @@ pub struct Host {
     pub disabled: bool,
     #[serde(default = "Default::default")]
     pub labels: String,
+    // 分组（Komari clients.group 对照）：自由字符串，首页页签按它筛
+    #[serde(default = "Default::default")]
+    pub group: String,
+    // 月流量上限（字节，0=不限）+ 计量方式 max=上下行较大者 / sum=上下行之和
+    #[serde(default = "u64::default")]
+    pub traffic_limit: u64,
+    #[serde(default = "default_limit_type")]
+    pub traffic_limit_type: String,
+    // 备注：remark 私密（只进 config 与后台 API，永不进 stats.json）；
+    // public_remark 公开（进 stats.json，首页名字旁显示）
+    #[serde(default = "Default::default")]
+    pub remark: String,
+    #[serde(default = "Default::default")]
+    pub public_remark: String,
 
     #[serde(skip_serializing, skip_deserializing)]
     pub last_network_in: u64,
@@ -92,6 +109,8 @@ impl HostGroup {
             pos: self.pos,
             weight: self.weight,
             labels: self.labels.clone(),
+            // 动态注册的节点自动带上注册组作为分组
+            group: self.gid.clone(),
             ..Default::default()
         }
     }

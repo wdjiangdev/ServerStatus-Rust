@@ -204,6 +204,10 @@ impl StatsMgr {
                         stat_t.disabled = info.disabled;
                         stat_t.weight += info.weight;
                         stat_t.labels = info.labels.clone();
+                        stat_t.group = info.group.clone();
+                        stat_t.traffic_limit = info.traffic_limit;
+                        stat_t.traffic_limit_type = info.traffic_limit_type.clone();
+                        stat_t.public_remark = info.public_remark.clone();
 
                         // !group
                         if !info.alias.is_empty() {
