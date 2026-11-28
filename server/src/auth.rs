@@ -10,7 +10,7 @@ use axum_extra::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::G_CONFIG;
+use crate::config_snapshot;
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct BasicAuth {
@@ -63,9 +63,9 @@ where
             .await
             .map_err(|_| unauth)?;
 
-        let mut auth_ok = false;
-        if let Some(cfg) = G_CONFIG.get() {
-            //
+        let auth_ok;
+        {
+            let cfg = config_snapshot();
             auth_ok = cfg.admin_auth(basic_auth.username(), basic_auth.password());
         }
         if !auth_ok {
@@ -97,12 +97,13 @@ where
             .await
             .map_err(|_| StatusCode::UNAUTHORIZED.into_response())?;
 
-        let mut auth_ok = false;
+        let auth_ok;
         let mut group_auth = false;
         if let Some(ssr_auth) = parts.headers.get("ssr-auth").and_then(|header| header.to_str().ok()) {
             group_auth = "group".eq(ssr_auth);
         }
-        if let Some(cfg) = G_CONFIG.get() {
+        {
+            let cfg = config_snapshot();
             if group_auth {
                 auth_ok = cfg.group_auth(basic_auth.username(), basic_auth.password());
             } else {

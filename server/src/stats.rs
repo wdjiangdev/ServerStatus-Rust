@@ -15,9 +15,10 @@ use std::thread;
 use std::time::Duration;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::config::Host;
+use crate::config::{Host, HostGroup};
 use crate::notifier::{Event, Notifier};
 use crate::payload::{HostStat, StatsResp};
+use std::sync::RwLock;
 
 const SAVE_INTERVAL: u64 = 60;
 const OS_LIST: [&str; 10] = [
@@ -29,6 +30,13 @@ static STAT_SENDER: OnceCell<SyncSender<Cow<HostStat>>> = OnceCell::new();
 pub struct StatsMgr {
     resp_json: Arc<Mutex<String>>,
     stats_data: Arc<Mutex<StatsResp>>,
+    // Shared with the admin API: admin edits replace these maps in place,
+    // so new hosts can report without a server restart.
+    pub hosts_map: Arc<Mutex<HashMap<String, Host>>>,
+    pub hosts_group_map: Arc<Mutex<HashMap<String, HostGroup>>>,
+    // Shared config for hot-reloadable thresholds (offline_threshold,
+    // notify_interval, group_gc). Threads read it each tick.
+    pub config: Arc<RwLock<crate::config::Config>>,
 }
 
 impl StatsMgr {
@@ -36,6 +44,33 @@ impl StatsMgr {
         Self {
             resp_json: Arc::new(Mutex::new("{}".to_string())),
             stats_data: Arc::new(Mutex::new(StatsResp::new())),
+            hosts_map: Arc::new(Mutex::new(HashMap::new())),
+            hosts_group_map: Arc::new(Mutex::new(HashMap::new())),
+            config: Arc::new(RwLock::new(crate::config::Config::default())),
+        }
+    }
+
+    /// Replace hosts/groups in place, preserving per-host runtime state
+    /// (last_network_in/out, latest_ts) for hosts that already existed.
+    pub fn sync_hosts(&self, hosts: Vec<Host>, groups: Vec<HostGroup>) {
+        if let Ok(mut map) = self.hosts_map.lock() {
+            let mut next: HashMap<String, Host> = HashMap::new();
+            for mut h in hosts {
+                if let Some(old) = map.get(&h.name) {
+                    h.last_network_in = old.last_network_in;
+                    h.last_network_out = old.last_network_out;
+                    h.latest_ts = old.latest_ts;
+                }
+                next.insert(h.name.clone(), h);
+            }
+            *map = next;
+        }
+        if let Ok(mut gmap) = self.hosts_group_map.lock() {
+            let mut next: HashMap<String, HostGroup> = HashMap::new();
+            for g in groups {
+                next.insert(g.gid.clone(), g);
+            }
+            *gmap = next;
         }
     }
 
@@ -74,10 +109,22 @@ impl StatsMgr {
     #[allow(clippy::unnecessary_wraps)]
     pub fn init(
         &mut self,
-        cfg: &'static crate::config::Config,
+        cfg: Arc<RwLock<crate::config::Config>>,
         notifies: Arc<Mutex<Vec<Box<dyn Notifier + Send>>>>,
     ) -> Result<()> {
-        let hosts_map_base = Arc::new(Mutex::new(cfg.hosts_map.clone()));
+        // Share the live config + maps with the admin API.
+        self.config = cfg.clone();
+        {
+            let snap = cfg.read().unwrap();
+            if let Ok(mut m) = self.hosts_map.lock() {
+                *m = snap.hosts_map.clone();
+            }
+            if let Ok(mut g) = self.hosts_group_map.lock() {
+                *g = snap.hosts_group_map.clone();
+            }
+        }
+        let hosts_map_base = self.hosts_map.clone();
+        let hosts_group_map_base = self.hosts_group_map.clone();
 
         // load last_network_in/out
         if let Ok(mut hosts_map_guard) = hosts_map_base.lock() {
@@ -93,6 +140,8 @@ impl StatsMgr {
         // stat_rx thread
         thread::spawn({
             let hosts_map = hosts_map_base.clone();
+            let hosts_group_map = hosts_group_map_base.clone();
+            let cfg_arc = cfg.clone();
             let stat_map = stat_map.clone();
             let notifier_tx = notifier_tx.clone();
 
@@ -111,7 +160,11 @@ impl StatsMgr {
                         if let Ok(mut hosts_map) = hosts_map.lock() {
                             let host = hosts_map.get(&stat_t.name);
                             if host.is_none() || !host.unwrap().gid.eq(&stat_t.gid) {
-                                if let Some(group) = cfg.hosts_group_map.get(&stat_t.gid) {
+                                let group = hosts_group_map
+                                    .lock()
+                                    .ok()
+                                    .and_then(|g| g.get(&stat_t.gid).cloned());
+                                if let Some(group) = group {
                                     // 名称不变，换组了，更新组配置 & last in/out
                                     let mut inst = group.inst_host(&stat_t.name);
                                     if let Some(o) = host {
@@ -198,7 +251,11 @@ impl StatsMgr {
                                     stat_t.ip_info = pre_stat.ip_info.clone();
                                 }
 
-                                if stat_t.notify && (pre_stat.latest_ts + cfg.offline_threshold < stat_t.latest_ts) {
+                                let offline_threshold = cfg_arc
+                                    .read()
+                                    .map(|c| c.offline_threshold)
+                                    .unwrap_or(30);
+                                if stat_t.notify && (pre_stat.latest_ts + offline_threshold < stat_t.latest_ts) {
                                     notify_up = true;
                                 }
                             }
@@ -220,6 +277,7 @@ impl StatsMgr {
             let resp_json = self.resp_json.clone();
             let stats_data = self.stats_data.clone();
             let hosts_map = hosts_map_base.clone();
+            let cfg_arc = cfg.clone();
             let stat_map = stat_map.clone();
             let notifier_tx = notifier_tx.clone();
             let mut latest_notify_ts = 0_u64;
@@ -232,17 +290,22 @@ impl StatsMgr {
                 let mut resp = StatsResp::new();
                 let now = resp.updated;
                 let mut any_notified = false;
+                // Hot-reloadable thresholds: read live config each tick.
+                let (offline_threshold, notify_interval, group_gc) = cfg_arc
+                    .read()
+                    .map(|c| (c.offline_threshold, c.notify_interval, c.group_gc))
+                    .unwrap_or((30, 30, 30));
 
                 // group gc
-                if latest_group_gc + cfg.group_gc < now {
+                if latest_group_gc + group_gc < now {
                     latest_group_gc = now;
                     //
                     if let Ok(mut hm) = hosts_map.lock() {
-                        hm.retain(|_, o| o.gid.is_empty() || o.latest_ts + cfg.group_gc >= now);
+                        hm.retain(|_, o| o.gid.is_empty() || o.latest_ts + group_gc >= now);
                     }
                     //
                     if let Ok(mut sm) = stat_map.lock() {
-                        sm.retain(|_, o| o.gid.is_empty() || o.latest_ts + cfg.group_gc >= now);
+                        sm.retain(|_, o| o.gid.is_empty() || o.latest_ts + group_gc >= now);
                     }
                 }
 
@@ -255,7 +318,7 @@ impl StatsMgr {
                         let notify_event = {
                             let o = Arc::make_mut(stat);
                             // 30s 下线
-                            if o.latest_ts + cfg.offline_threshold < now {
+                            if o.latest_ts + offline_threshold < now {
                                 o.online4 = false;
                                 o.online6 = false;
                             }
@@ -278,7 +341,7 @@ impl StatsMgr {
                             }
 
                             // determine notify event (o is dropped after this block)
-                            if o.notify && latest_notify_ts + cfg.notify_interval < now {
+                            if o.notify && latest_notify_ts + notify_interval < now {
                                 if o.online4 || o.online6 {
                                     Some(Event::Custom)
                                 } else {

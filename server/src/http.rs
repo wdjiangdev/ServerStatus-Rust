@@ -16,9 +16,9 @@ use std::fmt::Write as _;
 use stat_common::{server_status::StatRequest, utils::bytes2human};
 
 use crate::auth;
+use crate::config_snapshot;
 use crate::jinja;
 use crate::jwt;
-use crate::G_CONFIG;
 use crate::G_STATS_MGR;
 
 const KIND: &str = "http";
@@ -43,7 +43,7 @@ pub async fn admin_api(_claims: jwt::Claims, Path(path): Path<String>) -> Json<V
             return Json(resp);
         }
         "config.json" => {
-            let resp = G_CONFIG.get().unwrap().to_json_value().unwrap();
+            let resp = config_snapshot().to_json_value().unwrap();
             return Json(resp);
         }
         _ => {
@@ -86,8 +86,9 @@ pub async fn init_client(uri: Uri, req_header: HeaderMap, Query(params): Query<H
     }
 
     // auth
-    let mut auth_ok = false;
-    if let Some(cfg) = G_CONFIG.get() {
+    let auth_ok;
+    {
+        let cfg = config_snapshot();
         if gid.is_empty() {
             auth_ok = cfg.auth(uid, pass);
         } else {
@@ -104,7 +105,8 @@ pub async fn init_client(uri: Uri, req_header: HeaderMap, Query(params): Query<H
     let mut workspace = String::new();
 
     // load deploy config
-    if let Some(cfg) = G_CONFIG.get() {
+    {
+        let cfg = config_snapshot();
         server_url.clone_from(&cfg.server_url);
         workspace.clone_from(&cfg.workspace);
     }

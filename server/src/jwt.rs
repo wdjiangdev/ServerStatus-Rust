@@ -15,10 +15,10 @@ use serde_json::json;
 use std::fmt::Display;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::G_CONFIG;
+use crate::config_snapshot;
 
 pub static KEYS: Lazy<Keys> = Lazy::new(|| {
-    let cfg = G_CONFIG.get().unwrap();
+    let cfg = config_snapshot();
     Keys::new(cfg.jwt_secret.as_ref().unwrap().as_bytes())
 });
 
@@ -27,8 +27,9 @@ pub async fn authorize(Json(payload): Json<AuthPayload>) -> Result<Json<AuthBody
         return Err(AuthError::MissingCredentials);
     }
 
-    let mut auth_ok = false;
-    if let Some(cfg) = G_CONFIG.get() {
+    let auth_ok;
+    {
+        let cfg = config_snapshot();
         auth_ok = cfg.admin_auth(&payload.username, &payload.password);
     }
     if !auth_ok {

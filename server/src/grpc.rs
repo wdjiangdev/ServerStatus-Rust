@@ -11,7 +11,7 @@ use stat_common::server_status::server_status_server::{ServerStatus, ServerStatu
 use stat_common::server_status::StatRequest;
 
 use crate::config::Config;
-use crate::G_CONFIG;
+use crate::config_snapshot;
 use crate::G_STATS_MGR;
 
 #[derive(Default)]
@@ -51,14 +51,13 @@ fn check_auth(req: Request<()>) -> Result<Request<()>, Status> {
             let tuple = token.to_str().unwrap_or("").split("@_@").collect::<Vec<_>>();
 
             if tuple.len() == 2 {
-                if let Some(cfg) = G_CONFIG.get() {
-                    if group_auth {
-                        if cfg.group_auth(tuple[0], tuple[1]) {
-                            return Ok(req);
-                        }
-                    } else if cfg.auth(tuple[0], tuple[1]) {
+                let cfg = config_snapshot();
+                if group_auth {
+                    if cfg.group_auth(tuple[0], tuple[1]) {
                         return Ok(req);
                     }
+                } else if cfg.auth(tuple[0], tuple[1]) {
+                    return Ok(req);
                 }
             }
 

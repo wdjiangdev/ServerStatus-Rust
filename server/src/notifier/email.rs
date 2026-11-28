@@ -14,7 +14,7 @@ use crate::notifier::{get_tag, Event, HostStat, NOTIFIER_HANDLE};
 
 const KIND: &str = "email";
 
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Debug, Default, Clone, Deserialize, Serialize)]
 pub struct Config {
     pub enabled: bool,
     pub server: String,

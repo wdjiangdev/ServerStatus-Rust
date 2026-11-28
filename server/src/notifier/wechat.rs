@@ -16,7 +16,7 @@ use crate::notifier::{get_tag, Event, HostStat, NOTIFIER_HANDLE};
 static TOKEN_URL: &str = "https://qyapi.weixin.qq.com/cgi-bin/gettoken";
 const KIND: &str = "wechat";
 
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Debug, Default, Clone, Deserialize, Serialize)]
 pub struct Config {
     pub enabled: bool,
     pub corp_id: String,

@@ -44,9 +44,9 @@ pub struct Host {
     #[serde(default = "Default::default")]
     pub labels: String,
 
-    #[serde(skip_deserializing)]
+    #[serde(skip_serializing, skip_deserializing)]
     pub last_network_in: u64,
-    #[serde(skip_deserializing)]
+    #[serde(skip_serializing, skip_deserializing)]
     pub last_network_out: u64,
 
     // user data
@@ -56,11 +56,11 @@ pub struct Host {
     pub weight: u64,
     #[serde(default = "Default::default")]
     pub gid: String,
-    #[serde(default = "Default::default")]
+    #[serde(default = "Default::default", skip_serializing)]
     pub latest_ts: u64,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct HostGroup {
     pub gid: String,
     pub password: String,
@@ -97,7 +97,7 @@ impl HostGroup {
     }
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct Config {
     #[serde(default = "default_http_addr")]
     pub http_addr: String,
@@ -140,10 +140,10 @@ pub struct Config {
     #[serde(default = "default_workspace")]
     pub workspace: String,
 
-    #[serde(skip_deserializing)]
+    #[serde(skip_serializing, skip_deserializing)]
     pub hosts_map: HashMap<String, Host>,
 
-    #[serde(skip_deserializing)]
+    #[serde(skip_serializing, skip_deserializing)]
     pub hosts_group_map: HashMap<String, HostGroup>,
 }
 
@@ -169,6 +169,52 @@ impl Config {
 
     pub fn to_json_value(&self) -> Result<Value> {
         serde_json::to_value(self).map_err(anyhow::Error::new)
+    }
+
+    /// Rebuild hosts_map / hosts_group_map from hosts / hosts_group.
+    /// Same rules as from_str: alias defaults to name, monthstart clamped,
+    /// weight derived from position.
+    pub fn rebuild_maps(&mut self) {
+        self.hosts_map = HashMap::new();
+        for (idx, host) in self.hosts.iter_mut().enumerate() {
+            host.pos = idx;
+            if host.alias.is_empty() {
+                host.alias = host.name.clone();
+            }
+            if host.monthstart < 1 || host.monthstart > 31 {
+                host.monthstart = 1;
+            }
+            host.weight = 10000_u64 - idx as u64;
+            // runtime counters must not leak into the saved file
+            host.last_network_in = 0;
+            host.last_network_out = 0;
+            self.hosts_map.insert(host.name.clone(), host.clone());
+        }
+        self.hosts_group_map = HashMap::new();
+        for (idx, group) in self.hosts_group.iter_mut().enumerate() {
+            group.pos = idx;
+            group.weight = (10000 - (1 + idx) * 100) as u64;
+            self.hosts_group_map.insert(group.gid.clone(), group.clone());
+        }
+        if self.offline_threshold < 30 {
+            self.offline_threshold = 30;
+        }
+        if self.notify_interval < 30 {
+            self.notify_interval = 30;
+        }
+        if self.group_gc < 30 {
+            self.group_gc = 30;
+        }
+    }
+
+    /// Persist the current config to `path` as TOML.
+    /// Writes a `.bak` copy first. Runtime maps/counters are skipped
+    /// via serde attributes, so the file stays clean and re-loadable.
+    pub fn save_to_file(&self, path: &str) -> Result<()> {
+        let bak = format!("{path}.bak");
+        let _ = fs::copy(path, &bak);
+        let text = toml::to_string_pretty(self).map_err(anyhow::Error::new)?;
+        fs::write(path, text).map_err(anyhow::Error::new)
     }
 
     // pub fn to_string(&self) -> Result<String> {

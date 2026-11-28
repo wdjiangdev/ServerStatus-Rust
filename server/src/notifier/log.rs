@@ -13,7 +13,7 @@ use crate::notifier::{Event, HostStat, NOTIFIER_HANDLE};
 
 const KIND: &str = "log";
 
-#[derive(Debug, Default, Deserialize, Serialize)]
+#[derive(Debug, Default, Clone, Deserialize, Serialize)]
 pub struct Config {
     pub enabled: bool,
     pub log_dir: String,
