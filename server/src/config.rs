@@ -27,6 +27,15 @@ fn default_workspace() -> String {
 fn default_tls_dir() -> String {
     "tls".to_string()
 }
+fn default_ping_cm() -> String {
+    "cm.tz.cloudcpp.com:80".to_string()
+}
+fn default_ping_ct() -> String {
+    "ct.tz.cloudcpp.com:80".to_string()
+}
+fn default_ping_cu() -> String {
+    "cu.tz.cloudcpp.com:80".to_string()
+}
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
 pub struct Host {
@@ -152,6 +161,14 @@ pub struct Config {
     pub hosts_group: Vec<HostGroup>,
     #[serde(default = "Default::default")]
     pub group_gc: u64,
+    // 三网延迟探测目标（host:port）：客户端启动拉取一次，之后每 5 分钟
+    // 轮询 /api/ping-targets，目标变了自动切换、不重启客户端
+    #[serde(default = "default_ping_cm")]
+    pub ping_cm: String,
+    #[serde(default = "default_ping_ct")]
+    pub ping_ct: String,
+    #[serde(default = "default_ping_cu")]
+    pub ping_cu: String,
 
     // deploy
     #[serde(default = "Default::default")]

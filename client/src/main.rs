@@ -395,7 +395,21 @@ async fn main() -> Result<()> {
         sys_info::start_net_speed_collect_t(&args);
     }
 
+    // 探测目标：先从主控拉一次（/api/ping-targets），拉不到就用启动参数/默认值
+    if !args.disable_ping && args.addr.starts_with("http") {
+        if let Some(t) = status::fetch_ping_targets(&args.addr).await {
+            info!("ping targets from server: cm={} ct={} cu={}", t.cm, t.ct, t.cu);
+            args.cm_addr = t.cm;
+            args.ct_addr = t.ct;
+            args.cu_addr = t.cu;
+        }
+    }
+
     status::start_all_ping_collect_t(&args);
+    if !args.disable_ping {
+        // 之后每 5 分钟轮询主控，目标变了自动切
+        status::start_ping_targets_watcher(args.addr.clone());
+    }
     let (ipv4, ipv6) = status::get_network(&args);
     eprintln!("get_network (ipv4, ipv6) => ({ipv4}, {ipv6})");
 

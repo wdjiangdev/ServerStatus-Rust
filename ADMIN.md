@@ -43,8 +43,12 @@ POST   /api/admin/groups           {gid, password?, location, type, notify, labe
 DELETE /api/admin/groups/{gid}
 GET    /api/admin/notify
 PUT    /api/admin/notify           {notify_interval?, offline_threshold?, tgbot_enabled?, tgbot_bot_token?, tgbot_chat_id?, tgbot_title?}
+GET    /api/admin/ping-targets
+PUT    /api/admin/ping-targets     {cm?, ct?, cu?}（host:port，留空的字段保持不变）
 GET    /api/admin/install?name=h1&proto=http|grpc&base=https://...&cm=..&ct=..&cu=..
 ```
+
+公开接口（不要 JWT，客户端用）：`GET /api/ping-targets` → `{"cm","ct","cu"}`。
 
 原有 `GET /api/admin/config.json` / `stats.json` 仍可用。
 
@@ -126,3 +130,23 @@ SSR 侧实现（本 fork）：
 - 分组页签：`t.servers.map((` 前加 filter，读 `window.__ssrGroup`（空=全部）；
   `web/index.html` 注入页签脚本：fetch `json/stats.json` 取分组列表渲染页签，
   点击改全局变量，React 每秒轮询重渲染即生效。未分组的节点归到“未分组”。
+
+## 三网延迟探测目标后台设置（2026-11-28，用户要的“后台能改三网目标”）
+
+原来：探测目标是客户端启动参数 `--cm/--ct/--cu`（默认 `cm/ct/cu.tz.cloudcpp.com:80`），
+`PingData.probe_uri` 只在 ping 线程启动时解析一次，改目标必须重起客户端。
+
+现在（本 fork）：
+- 服务端 `Config` 新增 `ping_cm/ping_ct/ping_cu`（host:port，默认仍是 tz.cloudcpp.com 三个），
+  存 config.toml，`GET/PUT /api/admin/ping-targets`（要 JWT）读写，`apply_config` 热加载。
+- 公开接口 `GET /api/ping-targets`（无鉴权，返回 `{"cm","ct","cu"}`）：客户端启动拉一次，
+  之后每 5 分钟轮询；拉不到（主控挂了/旧版服务端）就用启动参数/默认值。
+- 客户端 `status.rs`：ping 线程每轮（1 秒）读一次共享 `probe_uri`，变了就重新解析并
+  切换目标、丢包窗口重算，不重启线程；`start_ping_targets_watcher` 每 5 分钟拉取并
+  更新三路 `probe_uri`。`--disable-ping` 时不拉取。
+- 新装客户端：`/i` 的 `init_client` 在 query 参数没给 cm/ct/cu 时，默认带上主控当前存的
+  三个值作 `--cm/--ct/--cu`（启动参数仍是兜底）。
+- 交叉构建 aarch64 musl 客户端：musl.cc 的工具链是 32 位二进制，在本机段错误跑不起来；
+  改用 Bootlin 64 位工具链（`~/.local/musl-cross/aarch64--musl--stable-2024.02-1`），
+  `CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER` / `CC_aarch64_unknown_linux_musl` /
+  `AR_aarch64_unknown_linux_musl` 指向它的 `aarch64-linux-gcc/ar`。

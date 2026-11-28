@@ -107,6 +107,7 @@ fn create_app_router() -> Router {
     Router::new()
         .route("/report", post(http::report))
         .route("/json/stats.json", get(http::get_stats_json))
+        .route("/api/ping-targets", get(http::get_ping_targets))
         .route("/api/admin/authorize", post(jwt::authorize))
         .route("/api/admin/hosts", get(admin::list_hosts).post(admin::create_host))
         .route(
@@ -118,6 +119,10 @@ fn create_app_router() -> Router {
         .route(
             "/api/admin/notify",
             get(admin::get_notify).put(admin::update_notify),
+        )
+        .route(
+            "/api/admin/ping-targets",
+            get(admin::get_ping_targets).put(admin::update_ping_targets),
         )
         .route("/api/admin/install", get(admin::install_cmd))
         .route("/api/admin/{path}", get(http::admin_api))

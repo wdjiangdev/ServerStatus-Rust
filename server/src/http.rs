@@ -36,6 +36,13 @@ pub fn get_site_config_json() -> impl IntoResponse {
     ([(header::CONTENT_TYPE, "application/json")], "{}")
 }
 
+/// GET /api/ping-targets — public, no auth: clients poll it on start and
+/// every 5 minutes for the probe targets set in the admin page.
+pub async fn get_ping_targets() -> impl IntoResponse {
+    let cfg = config_snapshot();
+    Json(json!({ "code": 0, "cm": cfg.ping_cm, "ct": cfg.ping_ct, "cu": cfg.ping_cu }))
+}
+
 pub async fn admin_api(_claims: jwt::Claims, Path(path): Path<String>) -> Json<Value> {
     match path.as_str() {
         "stats.json" => {
@@ -158,10 +165,16 @@ pub async fn init_client(uri: Uri, req_header: HeaderMap, Query(params): Query<H
     let host_type = params.get("type").unwrap_or(&invalid);
     let location = params.get("loc").unwrap_or(&invalid);
 
-    // cm, ct, cu
-    let cm = params.get("cm").unwrap_or(&invalid);
-    let ct = params.get("ct").unwrap_or(&invalid);
-    let cu = params.get("cu").unwrap_or(&invalid);
+    // cm, ct, cu: query param wins, otherwise the server-stored targets
+    // (so a new install carries the current admin-page values as flags;
+    // the client also pulls /api/ping-targets at runtime).
+    let (cfg_cm, cfg_ct, cfg_cu) = {
+        let cfg = config_snapshot();
+        (cfg.ping_cm, cfg.ping_ct, cfg.ping_cu)
+    };
+    let cm = params.get("cm").cloned().unwrap_or(cfg_cm);
+    let ct = params.get("ct").cloned().unwrap_or(cfg_ct);
+    let cu = params.get("cu").cloned().unwrap_or(cfg_cu);
 
     let iface = params.get("iface").unwrap_or(&invalid);
     let exclude_iface = params.get("exclude-iface").unwrap_or(&invalid);

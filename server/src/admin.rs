@@ -392,6 +392,88 @@ pub async fn update_notify(
     }
 }
 
+// ---------------------------------------------------------------- ping targets
+
+/// Three-network latency probe targets (host:port). The client pulls them
+/// from GET /api/ping-targets on start and every 5 minutes, and switches
+/// its ping threads without restarting. Saved via apply_config, so the
+/// change is persisted + live immediately; new /i installs also carry the
+/// current values as --cm/--ct/--cu flags (flags stay as client fallback).
+#[derive(Debug, Serialize, Deserialize)]
+pub struct PingTargetsView {
+    pub cm: String,
+    pub ct: String,
+    pub cu: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PingTargetsInput {
+    #[serde(default)]
+    pub cm: Option<String>,
+    #[serde(default)]
+    pub ct: Option<String>,
+    #[serde(default)]
+    pub cu: Option<String>,
+}
+
+fn valid_target(s: &str) -> bool {
+    !s.trim().is_empty() && s.contains(':')
+}
+
+pub async fn get_ping_targets(_claims: Claims) -> Json<Value> {
+    let cfg = crate::config_snapshot();
+    Json(json!({
+        "code": 0,
+        "ping_targets": PingTargetsView {
+            cm: cfg.ping_cm,
+            ct: cfg.ping_ct,
+            cu: cfg.ping_cu,
+        }
+    }))
+}
+
+pub async fn update_ping_targets(
+    _claims: Claims,
+    Json(input): Json<PingTargetsInput>,
+) -> Response {
+    for (name, v) in [("cm", &input.cm), ("ct", &input.ct), ("cu", &input.cu)] {
+        if let Some(v) = v {
+            if !valid_target(v) {
+                return err(
+                    StatusCode::BAD_REQUEST,
+                    &format!("{name} must be host:port, e.g. cm.tz.cloudcpp.com:80"),
+                );
+            }
+        }
+    }
+    match apply_config(|cfg| {
+        if let Some(v) = input.cm {
+            cfg.ping_cm = v.trim().to_string();
+        }
+        if let Some(v) = input.ct {
+            cfg.ping_ct = v.trim().to_string();
+        }
+        if let Some(v) = input.cu {
+            cfg.ping_cu = v.trim().to_string();
+        }
+        Ok(())
+    }) {
+        Ok(cfg) => (
+            StatusCode::OK,
+            Json(json!({
+                "code": 0,
+                "ping_targets": PingTargetsView {
+                    cm: cfg.ping_cm,
+                    ct: cfg.ping_ct,
+                    cu: cfg.ping_cu,
+                }
+            })),
+        )
+            .into_response(),
+        Err(e) => err(StatusCode::BAD_REQUEST, &e),
+    }
+}
+
 // ---------------------------------------------------------------- install
 
 /// GET /api/admin/install?name=h1&proto=http&cm=1.2.3.4:80&ct=...&cu=...

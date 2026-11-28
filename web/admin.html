@@ -94,12 +94,23 @@
   </div>
 
   <div class="card">
+    <h2>三网延迟探测目标</h2>
+    <div class="row">
+      <label>移动 cm <input id="p-cm" placeholder="cm.tz.cloudcpp.com:80" style="width:220px" /></label>
+      <label>电信 ct <input id="p-ct" placeholder="ct.tz.cloudcpp.com:80" style="width:220px" /></label>
+      <label>联通 cu <input id="p-cu" placeholder="cu.tz.cloudcpp.com:80" style="width:220px" /></label>
+      <button onclick="savePingTargets()">保存探测目标</button>
+    </div>
+    <p class="muted">客户端启动时拉取一次，之后每 5 分钟轮询，目标变了自动切换、不重启客户端。留空保持当前值；格式必须是 host:port。新装客户端也会带上当前这三个值（--cm/--ct/--cu），启动参数仍是兜底。</p>
+  </div>
+
+  <div class="card">
     <h2>一键安装命令</h2>
     <div class="row">
       <select id="i-host"></select>
       <select id="i-proto"><option value="http">HTTP 上报</option><option value="grpc">gRPC</option></select>
       <input id="i-base" placeholder="base，如 https://ssr.example.com，留空用 config 的 server_url" style="width:280px" />
-      <input id="i-cm" placeholder="移动 cm，如 1.2.3.4:80，留空默认" />
+      <input id="i-cm" placeholder="移动 cm，如 1.2.3.4:80，留空用后台目标" />
       <input id="i-ct" placeholder="电信 ct" />
       <input id="i-cu" placeholder="联通 cu" />
       <button onclick="genInstall()">生成</button>
@@ -156,6 +167,13 @@ async function loadAll(){
   document.getElementById('n-token').value = nv.tgbot_bot_token || '';
   document.getElementById('n-chat').value = nv.tgbot_chat_id || '';
   document.getElementById('n-title').value = nv.tgbot_title || '';
+  try{
+    const pt = await api('/api/admin/ping-targets');
+    const pv = pt.ping_targets || {};
+    document.getElementById('p-cm').value = pv.cm || '';
+    document.getElementById('p-ct').value = pv.ct || '';
+    document.getElementById('p-cu').value = pv.cu || '';
+  }catch(e){ /* 旧版服务端没有该接口时不阻塞其余加载 */ }
   try{
     const s = await (await fetch('/json/stats.json')).json();
     statsByName = {};
@@ -261,6 +279,14 @@ async function saveNotify(){
       tgbot_title: document.getElementById('n-title').value,
     })});
     alert('已保存并热加载');
+  }catch(e){ alert('保存失败：'+e.message); }
+}
+async function savePingTargets(){
+  const body = {};
+  for(const k of ['cm','ct','cu']){ const v = document.getElementById('p-'+k).value.trim(); if(v) body[k]=v; }
+  try{
+    await api('/api/admin/ping-targets', {method:'PUT', body: JSON.stringify(body)});
+    alert('已保存，客户端 5 分钟内切换');
   }catch(e){ alert('保存失败：'+e.message); }
 }
 async function genInstall(){

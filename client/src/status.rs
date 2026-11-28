@@ -2,6 +2,7 @@
 #![allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::similar_names, clippy::many_single_char_names)]
 use once_cell::sync::OnceCell;
 use regex::Regex;
+use serde::Deserialize;
 use std::collections::HashMap;
 use std::collections::LinkedList;
 use std::fs;
@@ -294,20 +295,38 @@ pub struct PingData {
     pub ping_time: u32,
 }
 
+fn resolve_target(uri: &str) -> Option<std::net::SocketAddr> {
+    uri.to_socket_addrs().ok()?.next()
+}
+
 fn start_ping_collect_t(data: &Arc<Mutex<PingData>>) {
     let mut package_list: LinkedList<i32> = LinkedList::new();
     let mut package_lost: u32 = 0;
-    let pt = &*data.lock().unwrap();
-    let addr = pt
-        .probe_uri
-        .to_socket_addrs()
-        .unwrap()
-        .next()
-        .expect("can't get addr info");
-    info!("{} => {:?}", pt.probe_uri, addr);
+    let mut current_uri = data.lock().map(|o| o.probe_uri.clone()).unwrap_or_default();
+    let mut addr = resolve_target(&current_uri).expect("can't get addr info");
+    info!("{current_uri} => {addr:?}");
 
     let ping_data = data.clone();
     thread::spawn(move || loop {
+        // 后台改了探测目标（watcher 写 probe_uri）：切过去，丢包窗口重算
+        if let Ok(o) = ping_data.lock() {
+            if !o.probe_uri.is_empty() && o.probe_uri != current_uri {
+                let new_uri = o.probe_uri.clone();
+                match resolve_target(&new_uri) {
+                    Some(a) => {
+                        info!("ping target changed: {current_uri} => {new_uri} ({a:?})");
+                        current_uri = new_uri;
+                        addr = a;
+                        package_list.clear();
+                        package_lost = 0;
+                    }
+                    None => {
+                        error!("failed to resolve new ping target {new_uri}, keep {current_uri}");
+                    }
+                }
+            }
+        }
+
         if package_list.len() > 100 && package_list.pop_front().unwrap() == 0 {
             package_lost -= 1;
         }
@@ -373,6 +392,84 @@ pub fn start_all_ping_collect_t(args: &Args) {
         start_ping_collect_t(G_PING_189.get().unwrap());
         start_ping_collect_t(G_PING_10086.get().unwrap());
     }
+}
+
+/// Probe targets pulled from the server (GET {report-base}/api/ping-targets).
+#[derive(Debug, Deserialize)]
+pub struct PingTargets {
+    #[serde(default)]
+    pub cm: String,
+    #[serde(default)]
+    pub ct: String,
+    #[serde(default)]
+    pub cu: String,
+}
+
+fn ping_targets_url(addr: &str) -> Option<String> {
+    if !addr.starts_with("http") {
+        return None;
+    }
+    let base = addr.trim_end_matches("/report").trim_end_matches('/');
+    Some(format!("{base}/api/ping-targets"))
+}
+
+/// Fetch the server-stored probe targets once. None = server unreachable,
+/// old server, or invalid payload — the caller keeps flags/env/defaults.
+pub async fn fetch_ping_targets(addr: &str) -> Option<PingTargets> {
+    let url = ping_targets_url(addr)?;
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .build()
+        .ok()?;
+    let resp = client
+        .get(&url)
+        .timeout(Duration::from_secs(5))
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let t: PingTargets = resp.json().await.ok()?;
+    if [&t.cm, &t.ct, &t.cu].iter().all(|s| s.contains(':')) {
+        Some(t)
+    } else {
+        None
+    }
+}
+
+fn apply_ping_targets(t: &PingTargets) {
+    for (cell, uri) in [
+        (G_PING_10086.get(), &t.cm),
+        (G_PING_189.get(), &t.ct),
+        (G_PING_10010.get(), &t.cu),
+    ] {
+        if let Some(data) = cell {
+            if let Ok(mut o) = data.lock() {
+                if o.probe_uri != *uri {
+                    info!("ping target update: {} => {}", o.probe_uri, uri);
+                    o.probe_uri = uri.clone();
+                }
+            }
+        }
+    }
+}
+
+/// Poll the server every 5 minutes; on change, the ping threads pick the
+/// new target up on their next 1s tick (no restart).
+pub fn start_ping_targets_watcher(addr: String) {
+    tokio::spawn(async move {
+        // the first tick fires immediately; startup already fetched once
+        let mut interval = tokio::time::interval(Duration::from_secs(300));
+        interval.tick().await;
+        loop {
+            interval.tick().await;
+            match fetch_ping_targets(&addr).await {
+                Some(t) => apply_ping_targets(&t),
+                None => error!("fetch ping targets failed, keep current"),
+            }
+        }
+    });
 }
 
 pub fn sample(args: &Args, stat: &mut StatRequest) {
