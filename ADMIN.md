@@ -404,4 +404,4 @@ bundle 文件名没变（main.32884401.js），手机直接用了缓存的旧文
 - `peCell(e)` 两行：第一行价格（`price + "/" + billing`，空=免费）；第二行到期（`expire 日期 · 剩 N 天`，无 expire=长期；已过期/今天到期/≤7 天红，≤15 天橙）。Mochi 只显示天数，SSR 第二行同时显示日期（用户明确要“到期日期”）。
 - 坑：上游样式表里**没有 `.flex-col`**（Tailwind 按需生成，源里没用过就不生成），`className="flex flex-col"` 会失效成横排，两行内容并排挤在一起还断字。布局必须用内联 `style:{display:"flex",flexDirection:"column"}`；两行再加 `whiteSpace:"nowrap"` 防断字；列宽 w-36 太窄改 w-44。
 - 数据（后台已填，Komari 按 IPv4 核对）：jpsbank $25/年付/2027-11-01（expire_days 337）；其余 4 台价格/到期留空 → 显示免费/长期。填数坑：ssh heredoc 用不加引号的 `<<EOF` 会把 `$25` 里的 `$2` 当变量展开成 `5`，必须用 `<<'EOF'`。
-- bundle 内容变了，index.html 的缓存戳按规矩加 1：`?v=7` → `?v=8`。
+- 部署（2026-11-29 18:34）：服务端 release（sha256 ab8b224d…，备份 stat_server.bak-20261129-1834），客户端不用动；公网验证：首页 ?v=8、JS 含 peCell、5/5 在线；本地真数据预览截图确认新列显示正常（jpsbank $25/年付 + 2027-11-01 · 剩337天，其余 免费/长期）。
