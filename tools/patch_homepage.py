@@ -134,7 +134,7 @@ PATCHES = [
     ('(0,Be.jsx)("th",{className:"hidden lg:table-cell",children:"\\u534f\\u8bae"})',
      '(0,Be.jsx)("th",{className:"hidden lg:table-cell",children:window.__ssrLang==="en"?"Protocol":"\\u534f\\u8bae"})'),
     ('(0,Be.jsx)("th",{className:"hidden w-20 lg:table-cell",children:"\\u5728\\u7ebf"})',
-     '(0,Be.jsx)("th",{className:"hidden w-20 lg:table-cell",children:window.__ssrLang==="en"?"Online":"\\u5728\\u7ebf"})'),
+     '(0,Be.jsx)("th",{className:"hidden w-20 lg:table-cell",children:window.__ssrLang==="en"?"Uptime":"\\u5728\\u7ebf"})'),
     ('(0,Be.jsx)("th",{className:"w-11 min-w-min",children:"\\u4f4d\\u7f6e"})',
      '(0,Be.jsx)("th",{className:"w-11 min-w-min",children:window.__ssrLang==="en"?"Location":"\\u4f4d\\u7f6e"})'),
     ('(0,Be.jsx)("th",{className:"hidden w-20 lg:table-cell",children:"\\u7c7b\\u578b"})',
@@ -189,6 +189,10 @@ PATCHES = [
      'x=(e.expire?e.expire+" \\u00b7 ":"")+(window.__ssrLang==="en"?"":"\\u5269")+e.expire_days+(window.__ssrLang==="en"?" days left":"\\u5929")'),
     ('children:"\\u5386\\u53f2\\u66f2\\u7ebf \\u2192"',
      'children:window.__ssrLang==="en"?"History \\u2192":"\\u5386\\u53f2\\u66f2\\u7ebf \\u2192"'),
+    # 11. 英文下 uptime 的 "N 天" 换成 "N days"（服务端 stat_t.uptime_str：
+    # 天数>0 是 "N 天"，否则是 "HH:MM:SS"，后者无中文不用动）。
+    ('(0,Be.jsx)("td",{className:"hidden w-24 min-w-min lg:table-cell",children:e.online4||e.online6?e.uptime:(0,Be.jsx)(Ub,{})})',
+     '(0,Be.jsx)("td",{className:"hidden w-24 min-w-min lg:table-cell",children:e.online4||e.online6?(window.__ssrLang==="en"?e.uptime.replace(/(\\d+) \\u5929/,"$1 days"):e.uptime):(0,Be.jsx)(Ub,{})})'),
 ]
 
 for old, new in PATCHES:
