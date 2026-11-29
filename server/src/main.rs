@@ -269,10 +269,13 @@ async fn main() -> Result<(), anyhow::Error> {
     eprintln!("🚀 listening on http://{http_addr}");
 
     let listener = TcpListener::bind(&http_addr).await.unwrap();
-    axum::serve(listener, create_app_router())
-        .with_graceful_shutdown(shutdown_signal())
-        .await
-        .unwrap();
+    axum::serve(
+        listener,
+        create_app_router().into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await
+    .unwrap();
 
     // [komari] 退出前保存历史数据
     if snap.history.enabled {

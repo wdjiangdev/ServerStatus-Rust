@@ -37,6 +37,10 @@ pub struct StatsMgr {
     // Shared config for hot-reloadable thresholds (offline_threshold,
     // notify_interval, group_gc). Threads read it each tick.
     pub config: Arc<RwLock<crate::config::Config>>,
+    // Last-seen report source IP per host (from the TCP peer address of the
+    // /report connection, i.e. the node's public IP as the server sees it).
+    // Admin-only: never copied into HostStat / stats.json.
+    last_ip: Arc<Mutex<HashMap<String, String>>>,
 }
 
 impl StatsMgr {
@@ -47,7 +51,20 @@ impl StatsMgr {
             hosts_map: Arc::new(Mutex::new(HashMap::new())),
             hosts_group_map: Arc::new(Mutex::new(HashMap::new())),
             config: Arc::new(RwLock::new(crate::config::Config::default())),
+            last_ip: Arc::new(Mutex::new(HashMap::new())),
         }
+    }
+
+    /// Record the source IP of a host's latest report (admin display only).
+    pub fn set_ip(&self, name: &str, ip: String) {
+        if let Ok(mut m) = self.last_ip.lock() {
+            m.insert(name.to_string(), ip);
+        }
+    }
+
+    /// Last-seen report source IP for one host, if any.
+    pub fn get_ip(&self, name: &str) -> Option<String> {
+        self.last_ip.lock().ok().and_then(|m| m.get(name).cloned())
     }
 
     /// Replace hosts/groups in place, preserving per-host runtime state

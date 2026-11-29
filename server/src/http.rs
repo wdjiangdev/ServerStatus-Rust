@@ -1,5 +1,5 @@
 use crate::assets::Asset;
-use axum::extract::{Path, Query};
+use axum::extract::{ConnectInfo, Path, Query};
 use axum::{
     body::Bytes,
     http::{header, header::HeaderMap, StatusCode, Uri},
@@ -12,6 +12,7 @@ use prost::Message;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::fmt::Write as _;
+use std::net::SocketAddr;
 
 use stat_common::{server_status::StatRequest, utils::bytes2human};
 
@@ -520,7 +521,14 @@ pub async fn get_detail(
                 limit_str,
                 remark_str,
                 host.uptime_str,
-                ip_info.query,
+                // IP：优先用上报来源 IP（服务端看到的节点公网 IP），其次用客户端
+                // --ip-info 上报的 ip_info.query，都没有才显示占位。
+                crate::G_STATS_MGR
+                    .get()
+                    .and_then(|m| m.get_ip(&host.name))
+                    .filter(|s| !s.is_empty())
+                    .or_else(|| host.ip_info.as_ref().map(|i| i.query.clone()))
+                    .unwrap_or_else(|| "xx.xx.xx.xx".to_string()),
                 sys_info,
                 format!("{addrs}\n{isp}"),
                 di
@@ -535,7 +543,11 @@ pub async fn get_detail(
                 limit_str,
                 remark_str,
                 host.uptime_str,
-                "xx.xx.xx.xx".to_string(),
+                crate::G_STATS_MGR
+                    .get()
+                    .and_then(|m| m.get_ip(&host.name))
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or_else(|| "xx.xx.xx.xx".to_string()),
                 sys_info,
                 String::new(),
                 di
@@ -559,7 +571,12 @@ pub async fn get_detail(
 }
 
 // report
-pub async fn report(_auth: auth::HostAuth, req_header: HeaderMap, body: Bytes) -> impl IntoResponse {
+pub async fn report(
+    _auth: auth::HostAuth,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    req_header: HeaderMap,
+    body: Bytes,
+) -> impl IntoResponse {
     let mut json_data: Option<serde_json::Value> = None;
 
     let content_type_header = req_header.get(header::CONTENT_TYPE);
@@ -596,6 +613,16 @@ pub async fn report(_auth: auth::HostAuth, req_header: HeaderMap, body: Bytes) -
     }
 
     if let Some(mgr) = G_STATS_MGR.get() {
+        // Record the report source IP (admin-only display, like Komari's
+        // backend IP column); the peer address is the node's public IP
+        // as the server sees it.
+        if let Some(name) = json_data
+            .as_ref()
+            .and_then(|v| v.get("name"))
+            .and_then(|n| n.as_str())
+        {
+            mgr.set_ip(name, peer.ip().to_string());
+        }
         if mgr.report(json_data.unwrap()).is_err() {
             return StatusCode::BAD_REQUEST;
         }

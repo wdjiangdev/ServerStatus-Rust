@@ -108,7 +108,7 @@
     </div>
     <p class="muted">点“编辑”把一行填进表单再保存；改名不支持，删了重建。删节点不会删它的历史曲线，stats.json 里旧数据 60 秒后随保存刷新。月上限按月流起始日重置，超限只显示、不告警。隐藏的节点不在首页和 stats.json 里显示，后台仍可见。到期提醒默认关闭，在「原始配置」里开。</p>
     <div class="row" id="groupTabs"></div>
-    <div class="table-wrap"><table><thead><tr><th>name</th><th>alias</th><th>分组</th><th>位置</th><th>类型</th><th>月上限</th><th>到期</th><th>价格</th><th>备注</th><th>标签</th><th>告警/禁用</th><th>操作</th></tr></thead><tbody id="hosts"></tbody></table></div>
+    <div class="table-wrap"><table><thead><tr><th>name</th><th>alias</th><th>分组</th><th>位置</th><th>IP</th><th>类型</th><th>月上限</th><th>到期</th><th>价格</th><th>备注</th><th>标签</th><th>告警/禁用</th><th>操作</th></tr></thead><tbody id="hosts"></tbody></table></div>
     <p class="status" id="st-hosts"></p>
   </section>
 
@@ -296,7 +296,7 @@ function renderHosts(){
   const list = hosts.filter(h=>!adminGroup || (adminGroup==='__none__' ? !h.group : h.group===adminGroup));
   document.getElementById('hosts').innerHTML = list.map(x=>{
     const remark = [x.public_remark?('公开：'+esc(x.public_remark)+(x.show_remark===false?'（首页不显示）':'')):'', x.remark?('私密：'+esc(x.remark)):''].filter(Boolean).join('<br>');
-    return `<tr><td>${esc(x.name)}</td><td>${esc(x.alias)}</td><td>${esc(x.group||'')}</td><td>${esc(x.location)}</td><td>${esc(x.type)}</td><td>${limitCell(x)}</td><td>${expireCell(x)}</td><td>${esc(x.price||'')}</td><td class="wrap">${remark}</td><td>${esc(x.labels)}</td><td>${x.notify?'告警':''} ${x.disabled?'禁用':''} ${x.hidden?'隐藏':''}</td><td><button onclick='editHost(${JSON.stringify(x.name)})'>编辑</button> <button onclick='delHost(${JSON.stringify(x.name)}, this)'>删除</button></td></tr>`;
+    return `<tr><td>${esc(x.name)}</td><td>${esc(x.alias)}</td><td>${esc(x.group||'')}</td><td>${esc(x.location)}</td><td>${esc(x.ip||'')}</td><td>${esc(x.type)}</td><td>${limitCell(x)}</td><td>${expireCell(x)}</td><td>${esc(x.price||'')}</td><td class="wrap">${remark}</td><td>${esc(x.labels)}</td><td>${x.notify?'告警':''} ${x.disabled?'禁用':''} ${x.hidden?'隐藏':''}</td><td><button onclick='editHost(${JSON.stringify(x.name)})'>编辑</button> <button onclick='delHost(${JSON.stringify(x.name)}, this)'>删除</button></td></tr>`;
   }).join('');
 }
 function hostForm(){

@@ -270,3 +270,25 @@ ping_tasks 下发验证通过（2026-11-29 14:11）：下发 test-1111（1.1.1.1
 coding.net 分支；后来一次 PUT 节点触发整文件重写，才把这行“洗掉”成空值。
 教训：顶层键必须放在第一个 `[[hosts]]` 之前；原始配置编辑器只校验 TOML
 语法与重复名，不会发现这种放错位置的顶层键。
+
+## 后台显示节点 IP（2026-11-29，用户要的“跟 Komari 一样”）
+
+背景：`/detail` 页本来就有“IP”列，但它读的是客户端 `--ip-info` 上报的
+`ip_info.query`；试跑 5 台客户端都没开 `--ip-info`，所以那列全是
+`xx.xx.xx.xx`，等于没有。Komari 后台的 IP 是服务端看到的连接来源地址。
+
+实现（只改服务端，客户端不用动、不用重装）：
+- `StatsMgr` 加 `last_ip: HashMap<name, ip>`：HTTP 上报时用 axum 的
+  `ConnectInfo<SocketAddr>` 取 TCP 对端地址，gRPC 上报时用
+  `request.remote_addr()`；每次上报成功后记一次（主控看到的就是节点
+  公网 IP；直连时是真 IP，走代理/隧道时是代理出口 IP）。
+- 只供后台用：`GET /api/admin/hosts` 给每个节点多带一个 `ip` 字段；
+  `/detail` 的 IP 格优先用来源 IP，其次用 `ip_info.query`，都没有才显示
+  `xx.xx.xx.xx`。IP 不进 `HostStat`、不进公开 `stats.json`、不在首页显示。
+- 后台节点表加一列 IP（只显示，不可编辑；没上报过的节点为空）。
+- 服务端启动时 `axum::serve` 要用
+  `into_make_service_with_connect_info::<SocketAddr>()`，否则 ConnectInfo
+  拿不到对端地址。
+
+部署（待做）：只换服务端 release 版，客户端不用动；5 台下次上报
+（1 秒间隔）后 IP 即出现；验证后补记录。

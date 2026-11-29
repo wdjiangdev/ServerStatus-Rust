@@ -21,6 +21,10 @@ pub struct ServerStatusSrv {}
 impl ServerStatus for ServerStatusSrv {
     async fn report(&self, request: Request<StatRequest>) -> Result<Response<server_status::Response>, Status> {
         if let Some(mgr) = G_STATS_MGR.get() {
+            // Record the report source IP (admin-only display), like the HTTP path.
+            if let Some(peer) = request.remote_addr() {
+                mgr.set_ip(&request.get_ref().name, peer.ip().to_string());
+            }
             match serde_json::to_value(request.get_ref()) {
                 Ok(v) => {
                     let _ = mgr.report(v);

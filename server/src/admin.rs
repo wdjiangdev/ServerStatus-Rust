@@ -139,7 +139,23 @@ fn default_true() -> bool {
 
 pub async fn list_hosts(_claims: Claims) -> Json<Value> {
     let cfg = crate::config_snapshot();
-    Json(json!({ "code": 0, "hosts": cfg.hosts }))
+    // Attach each host's last-seen report source IP (admin-only; the IP is
+    // not part of the stored Host and never enters public stats.json).
+    let hosts: Vec<Value> = cfg
+        .hosts
+        .iter()
+        .map(|h| {
+            let mut v = serde_json::to_value(h).unwrap_or(Value::Null);
+            if let Some(mgr) = crate::G_STATS_MGR.get() {
+                let ip = mgr.get_ip(&h.name).unwrap_or_default();
+                if let Some(o) = v.as_object_mut() {
+                    o.insert("ip".to_string(), Value::String(ip));
+                }
+            }
+            v
+        })
+        .collect();
+    Json(json!({ "code": 0, "hosts": hosts }))
 }
 
 pub async fn create_host(
