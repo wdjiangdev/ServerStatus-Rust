@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""给上游预编译首页 main.*.js 打补丁：分组页签过滤 + 月流量上限 + 公开备注。
+"""给上游预编译首页 main.*.js 打补丁：分组页签过滤 + 月流量上限 + 公开备注 + 三网延迟。
 
 用法：python3 tools/patch_homepage.py
 - 对 web/static/js/main.*.js 做精确字符串替换，每处要求恰好出现 1 次，
@@ -35,6 +35,12 @@ REMARK_LINE = (
     'children:e.public_remark})'
 )
 
+LATENCY_LINE = (
+    '(e.online4||e.online6)&&(0,Be.jsx)("div",{style:{fontSize:"11px",color:"#6b7280"},'
+    'children:["\\u5ef6\\u8fdf \\u8054"+Math.round(e.time_10010)+" \\u7535"'
+    '+Math.round(e.time_189)+" \\u79fb"+Math.round(e.time_10086)+"ms"]})'
+)
+
 PATCHES = [
     # 1. 在 uw 定义前插入 uwCap（月流量格：追加 已用/上限 · 百分比）
     ("function uw(e,t,n){", UW_CAP_DEF + "function uw(e,t,n){"),
@@ -64,6 +70,12 @@ PATCHES = [
     (
         "t.servers.map((",
         "t.servers.filter((function(e){return!window.__ssrGroup||e.group===window.__ssrGroup})).map((",
+    ),
+    # 6. 桌面/手机名字格：追加三网延迟行（原版只在点开展开行后才显示延迟；
+    # 在线才显示，离线不显示 stale 值）
+    (
+        REMARK_LINE + "]})",
+        REMARK_LINE + "," + LATENCY_LINE + "]})",
     ),
 ]
 
