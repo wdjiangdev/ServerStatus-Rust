@@ -419,3 +419,13 @@ bundle 文件名没变（main.32884401.js），手机直接用了缓存的旧文
 - 改动（补丁 #3/#4 已删除，补丁 #6 重写）：经典首页名字格与手机展开行不再渲染公开备注；名字格现在只有别名 + 延迟行。带宽上限仍在月流量格（已用/上限 · %），价格/到期仍在价格/到期列——用户要的“备注”信息都在各自的列里，不丢。
 - 公开备注字段本身还留在后台（admin 表单、/detail、/dash 仍在用），只是经典首页不再渲染；show_remark 开关仍控制 stats.json 里的 public_remark（影响 /dash）。
 - bundle 缓存戳按规矩加 1：`?v=9` → `?v=10`。
+- 部署（2026-11-29 19:17）：服务端 release（sha256 c060ac2a…，备份 stat_server.bak-20261129-1917），客户端不用动；公网验证：首页 ?v=10、线上 JS 已无 public_remark 渲染、延迟/价格列/分组页签都在、5/5 在线。
+
+## 三网延迟目标改成苏州（2026-11-29）
+
+- 用户要求：后台延迟按苏州的设置（与 Komari 的苏州 Ping 任务一致）。
+- 新目标（PUT /api/admin/ping-targets，2026-11-29 19:17 生效，客户端 5 分钟内自动切，无需重装）：
+  - 移动 cm = js-suzhou-cm-v4.ip.zstaticcdn.com:443（苏州移动）
+  - 电信 ct = js-suzhou-ct-v4.ip.zstaticcdn.com:443（苏州电信）
+  - 联通 cu = js-cu-v4.ip.zstaticcdn.com:80（Komari 没有苏州联通任务，用江苏联通）
+- 坑：authorize 的用户名要用 "admin"；配置里第 47 行那个空 username 是邮件配置的，不是后台账号（后台账号是顶层 admin_user），空串登录返回 Missing credentials；密码仍读 /opt/ssr-trial/.admin_pass。
