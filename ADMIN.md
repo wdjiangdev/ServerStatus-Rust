@@ -459,3 +459,4 @@ bundle 文件名没变（main.32884401.js），手机直接用了缓存的旧文
 - 安装命令区：
   - 输出分三段标明：install_sh 是唯一要在新机器上跑的（推荐，一键安装）；direct_cmd 是备用手动命令；init_url 仅供参考（脚本地址）。
   - 新增「新主机名 + 创建主机并生成命令」：调 POST /api/admin/hosts（只传 name，密码服务端自动生成），成功后刷新下拉框、选中新主机并生成。
+- 部署（2026-11-29 19:33）：服务端 release（sha256 70586bbe…，备份 stat_server.bak-20261129-1931），客户端不用动；公网验证：首页 ?v=12、5/5 在线；开关实测：kr2arm02 关掉后 stats.json show_latency=false、首页名字格延迟行消失、其余 4 台正常，测完已恢复全开；新建主机 API 实测：建 tmp-install-test 成功、删后恢复 5 台。
