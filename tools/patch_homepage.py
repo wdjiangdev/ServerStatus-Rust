@@ -123,7 +123,7 @@ PATCHES = [
     # 有三网延迟/丢包历史曲线）。锚点是展开行 fw(e) 里 ndd 那段的结尾。
     (
         't.has("ndd")&&(0,Be.jsxs)(Be.Fragment,{children:[(0,Be.jsx)("div",{children:(0,Be.jsx)(Zb,{className:"h-5 w-5 "})}),(0,Be.jsx)("div",{children:t.get("ndd")})]})]})}',
-        't.has("ndd")&&(0,Be.jsxs)(Be.Fragment,{children:[(0,Be.jsx)("div",{children:(0,Be.jsx)(Zb,{className:"h-5 w-5 "})}),(0,Be.jsx)("div",{children:t.get("ndd")})]}),(0,Be.jsx)("a",{href:"/node?name="+encodeURIComponent(e.name),style:{fontSize:"12px",color:"#2563eb"},children:"\\\\u5386\\\\u53f2\\\\u66f2\\\\u7ebf \\\\u2192"})]})}',
+        't.has("ndd")&&(0,Be.jsxs)(Be.Fragment,{children:[(0,Be.jsx)("div",{children:(0,Be.jsx)(Zb,{className:"h-5 w-5 "})}),(0,Be.jsx)("div",{children:t.get("ndd")})]}),(0,Be.jsx)("a",{href:"/node?name="+encodeURIComponent(e.name),style:{fontSize:"12px",color:"#2563eb"},children:"\\u5386\\u53f2\\u66f2\\u7ebf \\u2192"})]})}',
     ),
 ]
 
