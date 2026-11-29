@@ -5,29 +5,45 @@
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>SSR 后台管理 - ServerStatus-Rust</title>
 <style>
-  body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;max-width:960px;margin:0 auto;padding:20px;color:#222}
-  h1{font-size:22px} h2{font-size:18px;margin-top:28px}
-  input,select,button{padding:7px 9px;margin:3px 2px;font-size:14px}
+  *{box-sizing:border-box}
+  body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;max-width:1180px;margin:0 auto;padding:16px 20px;color:#1f2937;background:#f3f4f6}
+  h1{font-size:20px} h2{font-size:16px;margin:0 0 12px}
+  input,select,button{padding:8px 10px;font-size:14px;border:1px solid #d1d5db;border-radius:6px;background:#fff;color:#1f2937}
+  input:focus,select:focus{outline:2px solid #93c5fd;border-color:#2563eb}
   button{cursor:pointer}
-  table{border-collapse:collapse;width:100%;margin-top:8px}
-  th,td{border:1px solid #ddd;padding:6px 8px;text-align:left;font-size:13px;word-break:break-all}
-  th{background:#f5f5f5}
-  code{background:#f5f5f5;padding:2px 5px;word-break:break-all}
-  pre{background:#111;color:#eee;padding:12px;overflow:auto;white-space:pre-wrap;word-break:break-all}
-  .card{border:1px solid #ddd;border-radius:8px;padding:14px;margin-top:12px}
-  .muted{color:#666;font-size:13px}
+  button:hover{background:#f9fafb}
+  button.primary{background:#2563eb;border-color:#2563eb;color:#fff}
+  button.primary:hover{background:#1d4ed8}
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  th,td{padding:8px 8px;text-align:left;white-space:nowrap;border-bottom:1px solid #e5e7eb}
+  td button{padding:5px 9px;font-size:13px}
+  th{background:#f9fafb;font-weight:600;color:#6b7280;font-size:12px}
+  td.wrap{white-space:normal;min-width:140px}
+  .table-wrap{overflow-x:auto;margin-top:8px}
+  code{background:#f3f4f6;padding:2px 5px;border-radius:4px;word-break:break-all}
+  pre{background:#111827;color:#e5e7eb;padding:12px;overflow:auto;white-space:pre-wrap;word-break:break-all;border-radius:8px;font-size:13px}
+  .card{background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:16px;margin-top:12px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+  .muted{color:#6b7280;font-size:13px}
   #app{display:none}
-  .row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-  .topbar{display:flex;align-items:center;gap:10px;margin:4px 0 2px}
+  #login{max-width:380px;margin:60px auto}
+  .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+  .form-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:12px}
+  .field{display:flex;flex-direction:column;gap:4px}
+  .field>span{font-size:12px;color:#6b7280}
+  .field input,.field select{width:100%}
+  .check{display:flex;align-items:center;gap:4px;font-size:14px}
+  .check input{padding:0}
+  .topbar{display:flex;align-items:center;gap:12px;padding-bottom:12px;border-bottom:1px solid #e5e7eb}
   .topbar h1{flex:1;margin:0}
   .topbar a{color:#2563eb;text-decoration:none;font-size:14px}
-  .layout{display:flex;gap:14px;align-items:flex-start}
-  .sidebar{display:flex;flex-direction:column;gap:6px;min-width:110px;position:sticky;top:10px;margin-top:12px}
-  .sidebar button{text-align:left;border:1px solid #ddd;background:#fff;border-radius:6px}
-  .sidebar button.active{background:#e5e7eb;font-weight:bold}
+  .layout{display:flex;gap:16px;align-items:flex-start}
+  .sidebar{display:flex;flex-direction:column;gap:2px;width:150px;flex:none;position:sticky;top:12px;margin-top:12px}
+  .sidebar button{text-align:left;border:none;background:transparent;border-radius:8px;padding:10px 12px;font-size:14px;color:#374151}
+  .sidebar button:hover{background:#e5e7eb}
+  .sidebar button.active{background:#e5e7eb;font-weight:600;color:#111827}
   main{flex:1;min-width:0}
   main .card{margin-top:12px}
-  .status{font-size:13px;min-height:18px;margin:6px 0 0}
+  .status{font-size:13px;min-height:18px;margin:8px 0 0}
   .status.ok{color:#15803d}
   .status.err{color:#b91c1c}
 </style>
@@ -38,7 +54,7 @@
   <div class="row">
     <input id="user" placeholder="admin_user，默认 admin" />
     <input id="pass" type="password" placeholder="admin_pass" />
-    <button onclick="login()">登录</button>
+    <button class="primary" onclick="login()">登录</button>
   </div>
   <p id="loginMsg" class="muted"></p>
 </div>
@@ -62,27 +78,29 @@
     <main>
   <section id="sec-hosts" class="card">
     <h2>节点</h2>
+    <div class="form-grid">
+      <label class="field"><span>name（唯一）</span><input id="h-name" placeholder="如 h1" /></label>
+      <label class="field"><span>密码（留空自动生成）</span><input id="h-pass" placeholder="留空自动生成" /></label>
+      <label class="field"><span>展示名 alias</span><input id="h-alias" /></label>
+      <label class="field"><span>位置</span><input id="h-loc" placeholder="如 cn" /></label>
+      <label class="field"><span>类型</span><input id="h-type" placeholder="如 kvm" /></label>
+      <label class="field"><span>标签</span><input id="h-labels" placeholder="os=debian;ndd=2027/01/01;spec=2C/4G" /></label>
+      <label class="field"><span>分组（留空=未分组）</span><input id="h-group" placeholder="如 Oracle / Azure" /></label>
+      <label class="field"><span>月流量上限（GB，0=不限）</span><input id="h-limit" type="number" min="0" step="1" value="0" /></label>
+      <label class="field"><span>上限口径</span><select id="h-limit-type"><option value="max">max（上下行较大者）</option><option value="sum">sum（上下行之和）</option></select></label>
+      <label class="field"><span>私密备注（仅后台可见）</span><input id="h-remark" /></label>
+      <label class="field"><span>公开备注（首页显示）</span><input id="h-public-remark" /></label>
+      <label class="field"><span>月流起始日</span><input id="h-month" type="number" min="1" max="31" value="1" /></label>
+    </div>
     <div class="row">
-      <input id="h-name" placeholder="name，唯一，如 h1" />
-      <input id="h-pass" placeholder="密码，留空自动生成" />
-      <input id="h-alias" placeholder="展示名 alias" />
-      <input id="h-loc" placeholder="位置，如 cn / 🏠" />
-      <input id="h-type" placeholder="类型，如 kvm" />
-      <input id="h-labels" placeholder='标签，如 os=debian;ndd=2027/01/01;spec=2C/4G' />
-      <input id="h-group" placeholder="分组，如 Oracle / Azure，留空=未分组" />
-      <label>月流量上限(GB，0=不限) <input id="h-limit" type="number" min="0" step="1" value="0" style="width:80px" /></label>
-      <select id="h-limit-type"><option value="max">max（上下行较大者）</option><option value="sum">sum（上下行之和）</option></select>
-      <input id="h-remark" placeholder="私密备注（仅后台可见）" />
-      <input id="h-public-remark" placeholder="公开备注（首页显示）" />
-      <label>月流起始日 <input id="h-month" type="number" min="1" max="31" value="1" style="width:60px" /></label>
-      <label><input id="h-notify" type="checkbox" checked /> 告警</label>
-      <label><input id="h-disabled" type="checkbox" /> 禁用</label>
-      <button onclick="saveHost()">保存节点（新增或修改）</button>
+      <label class="check"><input id="h-notify" type="checkbox" checked /> 告警</label>
+      <label class="check"><input id="h-disabled" type="checkbox" /> 禁用</label>
+      <button class="primary" onclick="saveHost()">保存节点（新增或修改）</button>
       <button onclick="clearHostForm()">清空表单</button>
     </div>
     <p class="muted">点“编辑”把一行填进表单再保存；改名不支持，删了重建。删节点不会删它的历史曲线，stats.json 里旧数据 60 秒后随保存刷新。月上限按月流起始日重置，超限只显示、不告警。</p>
     <div class="row" id="groupTabs"></div>
-    <table><thead><tr><th>name</th><th>alias</th><th>分组</th><th>位置</th><th>类型</th><th>月上限</th><th>备注</th><th>标签</th><th>告警/禁用</th><th>操作</th></tr></thead><tbody id="hosts"></tbody></table>
+    <div class="table-wrap"><table><thead><tr><th>name</th><th>alias</th><th>分组</th><th>位置</th><th>类型</th><th>月上限</th><th>备注</th><th>标签</th><th>告警/禁用</th><th>操作</th></tr></thead><tbody id="hosts"></tbody></table></div>
     <p class="status" id="st-hosts"></p>
   </section>
 
@@ -93,7 +111,7 @@
       <input id="g-pass" placeholder="密码，留空自动生成" />
       <input id="g-loc" placeholder="位置" />
       <input id="g-type" placeholder="类型" />
-      <button onclick="addGroup()">新增分组</button>
+      <button class="primary" onclick="addGroup()">新增分组</button>
     </div>
     <table><thead><tr><th>gid</th><th>位置</th><th>类型</th><th>操作</th></tr></thead><tbody id="groups"></tbody></table>
     <p class="muted">分组客户端用同一条命令自动注册：<code>./stat_client -a "http://主控:8080/report" -g g1 -p 密码 --alias "$(hostname)"</code></p>
@@ -109,7 +127,7 @@
       <input id="n-token" placeholder="TG bot_token" style="width:280px" />
       <input id="n-chat" placeholder="TG chat_id" />
       <input id="n-title" placeholder="TG title" />
-      <button onclick="saveNotify()">保存告警</button>
+      <button class="primary" onclick="saveNotify()">保存告警</button>
     </div>
     <p class="muted">只做了 TG + 间隔。微信/邮件/webhook 仍改 config.toml，保存后重启生效（后续版本再接进来）。</p>
     <p class="status" id="st-notify"></p>
@@ -121,7 +139,7 @@
       <label>移动 cm <input id="p-cm" placeholder="cm.tz.cloudcpp.com:80" style="width:220px" /></label>
       <label>电信 ct <input id="p-ct" placeholder="ct.tz.cloudcpp.com:80" style="width:220px" /></label>
       <label>联通 cu <input id="p-cu" placeholder="cu.tz.cloudcpp.com:80" style="width:220px" /></label>
-      <button onclick="savePingTargets()">保存探测目标</button>
+      <button class="primary" onclick="savePingTargets()">保存探测目标</button>
     </div>
     <p class="muted">客户端启动时拉取一次，之后每 5 分钟轮询，目标变了自动切换、不重启客户端。留空保持当前值；格式必须是 host:port。新装客户端也会带上当前这三个值（--cm/--ct/--cu），启动参数仍是兜底。</p>
     <p class="status" id="st-ping"></p>
@@ -136,7 +154,7 @@
       <input id="i-cm" placeholder="移动 cm，如 1.2.3.4:80，留空用后台目标" />
       <input id="i-ct" placeholder="电信 ct" />
       <input id="i-cu" placeholder="联通 cu" />
-      <button onclick="genInstall()">生成</button>
+      <button class="primary" onclick="genInstall()">生成</button>
       <button onclick="copyInstall()">复制 install_sh</button>
     </div>
     <pre id="installOut">选节点后点生成。</pre>
@@ -245,7 +263,7 @@ function renderHosts(){
   const list = hosts.filter(h=>!adminGroup || (adminGroup==='__none__' ? !h.group : h.group===adminGroup));
   document.getElementById('hosts').innerHTML = list.map(x=>{
     const remark = [x.public_remark?('公开：'+esc(x.public_remark)):'', x.remark?('私密：'+esc(x.remark)):''].filter(Boolean).join('<br>');
-    return `<tr><td>${esc(x.name)}</td><td>${esc(x.alias)}</td><td>${esc(x.group||'')}</td><td>${esc(x.location)}</td><td>${esc(x.type)}</td><td>${limitCell(x)}</td><td>${remark}</td><td>${esc(x.labels)}</td><td>${x.notify?'告警':''} ${x.disabled?'禁用':''}</td><td><button onclick='editHost(${JSON.stringify(x.name)})'>编辑</button> <button onclick='delHost(${JSON.stringify(x.name)}, this)'>删除</button></td></tr>`;
+    return `<tr><td>${esc(x.name)}</td><td>${esc(x.alias)}</td><td>${esc(x.group||'')}</td><td>${esc(x.location)}</td><td>${esc(x.type)}</td><td>${limitCell(x)}</td><td class="wrap">${remark}</td><td>${esc(x.labels)}</td><td>${x.notify?'告警':''} ${x.disabled?'禁用':''}</td><td><button onclick='editHost(${JSON.stringify(x.name)})'>编辑</button> <button onclick='delHost(${JSON.stringify(x.name)}, this)'>删除</button></td></tr>`;
   }).join('');
 }
 function hostForm(){
