@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""给上游预编译首页 main.*.js 打补丁：分组页签过滤 + 月流量上限 + 公开备注 + 三网延迟。
+"""给上游预编译首页 main.*.js 打补丁：分组页签过滤 + 月流量上限 + 三网延迟 + 价格/到期列。
 
 用法：python3 tools/patch_homepage.py
 - 对 web/static/js/main.*.js 做精确字符串替换，每处要求恰好出现 1 次，
@@ -26,11 +26,10 @@ UW_CAP_DEF = (
     'children:Kb(u,1,e.si?1:0)+"/"+Kb(e.traffic_limit,1,e.si?1:0)+" · "+p+"%"})]})}'
 )
 
-REMARK_LINE = (
-    'e.public_remark&&(0,Be.jsx)("div",{style:{fontSize:"11px",color:"#9ca3af"},'
-    'children:e.public_remark})'
-)
-
+# 注意：名字格与手机展开行里的公开备注显示已于 2026-11-29 去掉——用户澄清从没让加
+# 节点的公开备注，他说的“备注”指带宽（月流量上限）、价格、到期这类后台信息字段，
+# 那些已经分别在月流量格（已用/上限）和价格/到期列里显示。公开备注字段本身还留在
+# 后台（admin 表单、/detail、/dash 仍在用），只是经典首页不再渲染。
 LATENCY_LINE = (
     '(e.online4||e.online6)&&(0,Be.jsx)("div",{style:{fontSize:"11px",color:"#6b7280"},'
     'children:["\\u5ef6\\u8fdf \\u8054"+Math.round(e.time_10010)+" \\u7535"'
@@ -90,31 +89,23 @@ PATCHES = [
         "uw(e,e.network_in-e.last_network_in,e.network_out-e.last_network_out)",
         "uwCap(e,e.network_in-e.last_network_in,e.network_out-e.last_network_out)",
     ),
-    # 3. 桌面名字格：追加公开备注（分组 pill 已按用户要求去掉，不再显示）
-    (
-        '(0,Be.jsx)("td",{className:"w-20 min-w-min",children:(0,Be.jsx)("div",'
-        '{className:"mx-auto max-w-xs truncate pr-1",children:e.alias})})',
-        '(0,Be.jsxs)("td",{className:"w-20 min-w-min",children:[(0,Be.jsx)("div",'
-        '{className:"mx-auto max-w-xs truncate pr-1",children:e.alias}),'
-        + REMARK_LINE + "]})",
-    ),
-    # 4. 手机展开行名字区 fw(e)：追加公开备注（分组已按用户要求去掉）
-    (
-        't.get("ndd")})]})]})}',
-        't.get("ndd")})]}),'
-        'e.public_remark&&(0,Be.jsx)("span",{style:{fontSize:"11px",color:"#9ca3af"},'
-        'children:e.public_remark})]})}',
-    ),
+    # 3./4. 已删除（2026-11-29）：原来在这里往桌面名字格和手机展开行里追加公开备注，
+    # 用户澄清从没让加节点的公开备注，节点按一个名字显示；名字格现在只有别名 + 延迟行
+    # （延迟行由补丁 #6 加）。分组 pill 也是在这里去的（同上一次修改）。
     # 5. 分组页签过滤：按 window.__ssrGroup（空=全部）筛 servers
     (
         "t.servers.map((",
         "t.servers.filter((function(e){return!window.__ssrGroup||e.group===window.__ssrGroup})).map((",
     ),
     # 6. 桌面/手机名字格：追加三网延迟行（原版只在点开展开行后才显示延迟；
-    # 在线才显示，离线不显示 stale 值）
+    # 在线才显示，离线不显示 stale 值）。锚点是原版名字格整段，直接改成 jsxs
+    # [别名， 延迟行]——名字格现在只有这两行，公开备注已去掉（见上）。
     (
-        REMARK_LINE + "]})",
-        REMARK_LINE + "," + LATENCY_LINE + "]})",
+        '(0,Be.jsx)("td",{className:"w-20 min-w-min",children:(0,Be.jsx)("div",'
+        '{className:"mx-auto max-w-xs truncate pr-1",children:e.alias})})',
+        '(0,Be.jsxs)("td",{className:"w-20 min-w-min",children:[(0,Be.jsx)("div",'
+        '{className:"mx-auto max-w-xs truncate pr-1",children:e.alias}),'
+        + LATENCY_LINE + "]})",
     ),
     # 7. 价格/到期列（对标 Mochi detailed 的 Price 列）：先插 peCell 定义，
     # 再在表头和行里各插一列（硬盘列之后，三网列之前；桌面 lg+ 可见）
