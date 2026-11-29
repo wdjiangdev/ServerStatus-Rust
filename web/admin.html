@@ -103,6 +103,7 @@
       <label class="check"><input id="h-notify" type="checkbox" checked /> 告警</label>
       <label class="check"><input id="h-disabled" type="checkbox" /> 禁用</label>
       <label class="check"><input id="h-show-remark" type="checkbox" checked /> 首页显示公开备注</label>
+      <label class="check"><input id="h-show-latency" type="checkbox" checked /> 首页显示三网延迟</label>
       <label class="check"><input id="h-hidden" type="checkbox" /> 隐藏（首页不显示）</label>
       <button class="primary" onclick="saveHost()">保存节点（新增或修改）</button>
       <button onclick="clearHostForm()">清空表单</button>
@@ -171,8 +172,13 @@
       <button class="primary" onclick="genInstall()">生成</button>
       <button onclick="copyInstall()">复制 install_sh</button>
     </div>
-    <pre id="installOut">选节点后点生成。</pre>
-    <p class="muted">install_sh 是服务端 /i 渲染的完整安装脚本（自动下载客户端、写 systemd）；direct_cmd 是直接跑 stat_client 的命令。</p>
+    <div class="row">
+      <input id="i-new-name" placeholder="新主机名，如 hk-node01（字母数字 - _）" style="width:260px" />
+      <button onclick="createAndGenInstall()">创建主机并生成命令</button>
+    </div>
+    <p class="muted">新机器先要有主机才能生成命令：在上面填名字点创建（密码自动生成），再点生成；已有主机直接在下拉框里选。装好后新机器会自动出现在首页。</p>
+    <pre id="installOut">选已有节点点生成，或上面填新主机名点创建。</pre>
+    <p class="muted">新机器上只跑 install_sh 那一条（curl … | sudo bash，自动下载客户端、写 systemd）。direct_cmd 是手动跑客户端的命令，init_url 是脚本地址，一般不用。</p>
     <p class="status" id="st-install"></p>
   </section>
 
@@ -311,7 +317,7 @@ function renderHosts(){
   const list = hosts.filter(h=>!adminGroup || (adminGroup==='__none__' ? !h.group : h.group===adminGroup));
   document.getElementById('hosts').innerHTML = list.map(x=>{
     const remark = [x.public_remark?('公开：'+esc(x.public_remark)+(x.show_remark===false?'（首页不显示）':'')):'', x.remark?('私密：'+esc(x.remark)):''].filter(Boolean).join('<br>');
-    return `<tr><td>${esc(x.name)}</td><td>${esc(x.alias)}</td><td>${esc(x.group||'')}</td><td>${esc(x.location)}</td><td>${esc(x.ip||'')}${x.ipv6 ? '<br>' + esc(x.ipv6) : ''}</td><td>${esc(x.type)}</td><td>${limitCell(x)}</td><td>${expireCell(x)}</td><td>${esc(x.price||'')}</td><td class="wrap">${remark}</td><td>${esc(x.labels)}</td><td>${x.notify?'告警':''} ${x.disabled?'禁用':''} ${x.hidden?'隐藏':''}</td><td><button onclick='editHost(${JSON.stringify(x.name)})'>编辑</button> <button onclick='delHost(${JSON.stringify(x.name)}, this)'>删除</button></td></tr>`;
+    return `<tr><td>${esc(x.name)}</td><td>${esc(x.alias)}</td><td>${esc(x.group||'')}</td><td>${esc(x.location)}</td><td>${esc(x.ip||'')}${x.ipv6 ? '<br>' + esc(x.ipv6) : ''}</td><td>${esc(x.type)}</td><td>${limitCell(x)}</td><td>${expireCell(x)}</td><td>${esc(x.price||'')}</td><td class="wrap">${remark}</td><td>${esc(x.labels)}</td><td>${x.notify?'告警':''} ${x.disabled?'禁用':''} ${x.hidden?'隐藏':''} ${x.show_latency===false?'不显示延迟':''}</td><td><button onclick='editHost(${JSON.stringify(x.name)})'>编辑</button> <button onclick='delHost(${JSON.stringify(x.name)}, this)'>删除</button></td></tr>`;
   }).join('');
 }
 function hostForm(){
@@ -328,6 +334,7 @@ function hostForm(){
     remark: document.getElementById('h-remark').value,
     public_remark: document.getElementById('h-public-remark').value,
     show_remark: document.getElementById('h-show-remark').checked,
+    show_latency: document.getElementById('h-show-latency').checked,
     expire: document.getElementById('h-expire').value.trim(),
     price: document.getElementById('h-price').value.trim(),
     billing: document.getElementById('h-billing').value.trim(),
@@ -358,6 +365,7 @@ function editHost(name){
   document.getElementById('h-limit-type').value=x.traffic_limit_type||'max';
   document.getElementById('h-remark').value=x.remark||''; document.getElementById('h-public-remark').value=x.public_remark||'';
   document.getElementById('h-show-remark').checked=x.show_remark!==false;
+  document.getElementById('h-show-latency').checked=x.show_latency!==false;
   document.getElementById('h-expire').value=x.expire||''; document.getElementById('h-price').value=x.price||'';
   document.getElementById('h-billing').value=x.billing||''; document.getElementById('h-hidden').checked=!!x.hidden;
   document.getElementById('h-month').value=x.monthstart||1; document.getElementById('h-notify').checked=!!x.notify;
@@ -375,6 +383,7 @@ function clearHostForm(){
   document.getElementById('h-limit').value=0; document.getElementById('h-limit-type').value='max';
   document.getElementById('h-month').value=1; document.getElementById('h-notify').checked=true; document.getElementById('h-disabled').checked=false;
   document.getElementById('h-show-remark').checked=true; document.getElementById('h-hidden').checked=false;
+  document.getElementById('h-show-latency').checked=true;
 }
 async function addGroup(){
   const gid=document.getElementById('g-gid').value.trim();
@@ -440,12 +449,23 @@ async function genInstall(){
   try{
     const j=await api('/api/admin/install?'+q.toString());
     lastInstall=j.install_sh||'';
-    document.getElementById('installOut').textContent='install_sh:\n'+j.install_sh+'\n\ndirect_cmd:\n'+j.direct_cmd+'\n\ninit_url:\n'+j.init_url;
+    document.getElementById('installOut').textContent='【在新机器上运行这一条（推荐）】install_sh 一键安装：\n'+j.install_sh+'\n\n【备用】direct_cmd（不走安装脚本、手动跑客户端时用）：\n'+j.direct_cmd+'\n\n【仅供参考】init_url（上面那条脚本的下载地址）：\n'+j.init_url;
   }catch(e){ document.getElementById('installOut').textContent='生成失败：'+e.message; }
 }
 function copyInstall(){
   if(!lastInstall){ setStatus('st-install', '先点生成', false); return; }
   navigator.clipboard.writeText(lastInstall).then(()=>setStatus('st-install', '已复制 install_sh', true)).catch(()=>{ prompt('复制这条命令：', lastInstall); });
+}
+async function createAndGenInstall(){
+  const nm=document.getElementById('i-new-name').value.trim();
+  if(!nm){ setStatus('st-install', '先填新主机名', false); return; }
+  try{
+    await api('/api/admin/hosts', {method:'POST', body: JSON.stringify({name:nm})});
+    await loadAll();
+    document.getElementById('i-host').value=nm;
+    genInstall();
+    setStatus('st-install', '已创建主机 '+nm+'，安装命令见下', true);
+  }catch(e){ setStatus('st-install', '创建失败：'+e.message, false); }
 }
 async function loadRaw(){
   const j = await api('/api/admin/raw-config');

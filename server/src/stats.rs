@@ -250,6 +250,7 @@ impl StatsMgr {
                         } else {
                             String::new()
                         };
+                        stat_t.show_latency = info.show_latency;
 
                         // [komari] 到期 / 价格
                         stat_t.expire = info.expire.clone();

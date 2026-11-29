@@ -95,6 +95,9 @@ pub struct HostStat {
     pub traffic_limit_type: String,
     #[serde(default = "Default::default")]
     pub public_remark: String,
+    // 首页是否显示三网延迟（随 stats.json 下发；默认显示）
+    #[serde(default = "default_as_true")]
+    pub show_latency: bool,
 
     // user data
     #[serde(skip_deserializing)]

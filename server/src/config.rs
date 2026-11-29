@@ -72,6 +72,9 @@ pub struct Host {
     // 首页是否显示公开备注（默认显示）
     #[serde(default = "default_as_true")]
     pub show_remark: bool,
+    // 首页是否显示三网延迟（默认显示；关掉后名字格不显示延迟行）
+    #[serde(default = "default_as_true")]
+    pub show_latency: bool,
     // [komari] 到期 / 价格 / 计费周期 / 隐藏
     #[serde(default = "Default::default")]
     pub expire: String,

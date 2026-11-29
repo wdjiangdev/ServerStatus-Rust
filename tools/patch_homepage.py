@@ -31,7 +31,7 @@ UW_CAP_DEF = (
 # 那些已经分别在月流量格（已用/上限）和价格/到期列里显示。公开备注字段本身还留在
 # 后台（admin 表单、/detail、/dash 仍在用），只是经典首页不再渲染。
 LATENCY_LINE = (
-    '(e.online4||e.online6)&&(0,Be.jsx)("div",{style:{fontSize:"11px",color:"#6b7280"},'
+    '(e.online4||e.online6)&&e.show_latency!==false&&(0,Be.jsx)("div",{style:{fontSize:"11px",color:"#6b7280"},'
     'children:["\\u5ef6\\u8fdf \\u8054"+Math.round(e.time_10010)+" \\u7535"'
     '+Math.round(e.time_189)+" \\u79fb"+Math.round(e.time_10086)+"ms"]})'
 )

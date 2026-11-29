@@ -111,6 +111,9 @@ pub struct HostInput {
     // 首页是否显示公开备注（默认显示；关掉后 stats.json 里 public_remark 为空）
     #[serde(default = "default_true")]
     pub show_remark: bool,
+    // 首页是否显示三网延迟（默认显示）
+    #[serde(default = "default_true")]
+    pub show_latency: bool,
     // [komari] 到期 / 价格 / 计费周期 / 隐藏
     #[serde(default)]
     pub expire: String,
@@ -196,6 +199,7 @@ pub async fn create_host(
         remark: input.remark,
         public_remark: input.public_remark,
         show_remark: input.show_remark,
+        show_latency: input.show_latency,
         expire: input.expire,
         price: input.price,
         billing: input.billing,
@@ -252,6 +256,7 @@ pub async fn update_host(
         h.remark = input.remark;
         h.public_remark = input.public_remark;
         h.show_remark = input.show_remark;
+        h.show_latency = input.show_latency;
         h.expire = input.expire;
         h.price = input.price;
         h.billing = input.billing;
