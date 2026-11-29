@@ -387,3 +387,21 @@ bundle 文件名没变（main.32884401.js），手机直接用了缓存的旧文
 
 ### 构建坑
 - 本机 `strip` 是 x86_64 的，认不出 aarch64 二进制（`Unable to recognise the format`），会让整条构建命令在最后一步失败（三个 cargo build 本身都已成功）。aarch64 客户端改用 Bootlin 工具链的 `aarch64-linux-strip`。
+
+## 首页“价格/到期”单列（对标 Komari Mochi detailed 的 Price 列，2026-11-29）
+
+### Mochi detailed 视图的 Price 列到底是什么
+- 用户指的列是 Mochi 主题 detailed 视图（Modern/Compact/Classic/Detailed/Task/Earth 六种视图之一）表格里的 Price 列。云浏览器打不开用户的 Komari 首页（两个环境都是 ERR_CONNECTION_REFUSED；服务端本身正常，本机 curl /api/public 200、主题确认是 Mochi——是云浏览器那条网络到不了这个 IP:端口，不是服务挂了），改读了线上正在跑的主题代码（/assets/entry-index-*.js + chunk-Index-*.js + chunk-use-ping-summary-*.js），以此为准。
+- Price 列是**一列**，由组件 Ga（定义在 chunk-use-ping-summary，TS）渲染，每行最多三组徽标（wrap 换行）：
+  1. 价格徽标（紫）：`{currency}{price}/{周期}`，周期由 billing_cycle（天数）映射：27–32 月、87–95 季、175–185 半年、360–370 年、720–750 两年、1080–1150 三年、-1 一次性、其余 `{N} 天`。price=-1 显示 Free，price=0 则**整个格子只剩 tags**（无价格、无到期徽标）。
+  2. 到期徽标（绿/橙/红）：天数 = ceil((expired_at - now)/天)；≤0 或 ≤7 天红、≤15 天橙、其余绿；≤0 显示“已过期”、>36500 天显示“长期”、其余“还剩 N 天”。只显示天数，不显示日期（日期在徽标 title 里）。
+  3. tags 徽标（Tp）：tags 字段按 `;` 切分，每个一个彩色徽标，可写 `<颜色>` 后缀指定颜色（如截图里红色的“500 Mbps”就是 tag）。
+- **备注不在这一列里**：detailed 视图的整份首页代码里没有 remark 字段。用户说的“备注的价格、到期日期”是指“后台备注栏里填的价格、到期日等信息”，不是备注文本本身。SSR 的公开备注继续显示在名字下方，不动。
+- 免费节点在 Mochi 里 Price 格是空的（price=0）。SSR 没有 tags，为避免 4/5 行空白，免费节点显示“免费/长期”，这是有意的偏离。
+
+### SSR 实现（补丁 #7，tools/patch_homepage.py）
+- 表头与行里各插一列，位置在硬盘列之后、三网列之前，`hidden w-44 lg:table-cell`（桌面可见）。表头“价格/到期”。
+- `peCell(e)` 两行：第一行价格（`price + "/" + billing`，空=免费）；第二行到期（`expire 日期 · 剩 N 天`，无 expire=长期；已过期/今天到期/≤7 天红，≤15 天橙）。Mochi 只显示天数，SSR 第二行同时显示日期（用户明确要“到期日期”）。
+- 坑：上游样式表里**没有 `.flex-col`**（Tailwind 按需生成，源里没用过就不生成），`className="flex flex-col"` 会失效成横排，两行内容并排挤在一起还断字。布局必须用内联 `style:{display:"flex",flexDirection:"column"}`；两行再加 `whiteSpace:"nowrap"` 防断字；列宽 w-36 太窄改 w-44。
+- 数据（后台已填，Komari 按 IPv4 核对）：jpsbank $25/年付/2027-11-01（expire_days 337）；其余 4 台价格/到期留空 → 显示免费/长期。填数坑：ssh heredoc 用不加引号的 `<<EOF` 会把 `$25` 里的 `$2` 当变量展开成 `5`，必须用 `<<'EOF'`。
+- bundle 内容变了，index.html 的缓存戳按规矩加 1：`?v=7` → `?v=8`。
