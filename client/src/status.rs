@@ -264,10 +264,12 @@ pub fn start_cpu_percent_collect_t() {
 
 static ONLINE_IPV4: u8 = 1;
 static ONLINE_IPV6: u8 = 2;
-pub fn get_network(args: &Args) -> (bool, bool) {
+pub fn get_network(args: &Args) -> (bool, bool, String) {
     let mut network: [bool; 2] = [(args.online & ONLINE_IPV4) != 0, (args.online & ONLINE_IPV6) != 0];
+    // 本机出站公网 v6：v6 探测连接成功时，从该连接的本地地址取（无 v6 时为空串）。
+    let mut ipv6_addr = String::new();
     if network.iter().any(|&x| x) {
-        return network.into();
+        return (network[0], network[1], ipv6_addr);
     }
     let addrs = vec![&args.ipv4_address, &args.ipv6_address];
     for (idx, probe_addr) in addrs.into_iter().enumerate() {
@@ -277,6 +279,11 @@ pub fn get_network(args: &Args) -> (bool, bool) {
 
                 let r = TcpStream::connect_timeout(&addr, Duration::from_millis(TIMEOUT_MS)).map(|s| {
                     network[idx] = true;
+                    if idx == 1 {
+                        if let Ok(local) = s.local_addr() {
+                            ipv6_addr = local.ip().to_string();
+                        }
+                    }
                     s.shutdown(Shutdown::Both)
                 });
 
@@ -285,7 +292,7 @@ pub fn get_network(args: &Args) -> (bool, bool) {
         });
     }
 
-    network.into()
+    (network[0], network[1], ipv6_addr)
 }
 
 #[derive(Debug, Default)]

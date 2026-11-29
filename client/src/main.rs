@@ -442,7 +442,7 @@ async fn main() -> Result<()> {
     // [komari]
     args.ping_task.retain(|e| !e.trim().is_empty());
     ping_task::start(&args.ping_task, args.ping_task_interval);
-    let (ipv4, ipv6) = status::get_network(&args);
+    let (ipv4, ipv6, ipv6_addr) = status::get_network(&args);
     eprintln!("get_network (ipv4, ipv6) => ({ipv4}, {ipv6})");
 
     if !args.disable_extra {
@@ -456,6 +456,8 @@ async fn main() -> Result<()> {
         frame: "data".to_string(),
         online4: ipv4,
         online6: ipv6,
+        // 启动时 v6 探测到的本机出站公网 v6（无 v6 时为空串）
+        ipv6: ipv6_addr,
         vnstat: args.vnstat,
         weight: args.weight,
         notify: true,

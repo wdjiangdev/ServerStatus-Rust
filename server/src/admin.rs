@@ -148,8 +148,10 @@ pub async fn list_hosts(_claims: Claims) -> Json<Value> {
             let mut v = serde_json::to_value(h).unwrap_or(Value::Null);
             if let Some(mgr) = crate::G_STATS_MGR.get() {
                 let ip = mgr.get_ip(&h.name).unwrap_or_default();
+                let ipv6 = mgr.get_ipv6(&h.name).unwrap_or_default();
                 if let Some(o) = v.as_object_mut() {
                     o.insert("ip".to_string(), Value::String(ip));
+                    o.insert("ipv6".to_string(), Value::String(ipv6));
                 }
             }
             v

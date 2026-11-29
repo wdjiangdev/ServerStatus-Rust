@@ -41,6 +41,10 @@ pub struct StatsMgr {
     // /report connection, i.e. the node's public IP as the server sees it).
     // Admin-only: never copied into HostStat / stats.json.
     last_ip: Arc<Mutex<HashMap<String, String>>>,
+    // Last-seen client-reported outbound public IPv6 per host (the client
+    // captures it from its own v6 probe connection; empty when the node
+    // has no v6). Admin-only, like last_ip.
+    last_ipv6: Arc<Mutex<HashMap<String, String>>>,
 }
 
 impl StatsMgr {
@@ -52,6 +56,7 @@ impl StatsMgr {
             hosts_group_map: Arc::new(Mutex::new(HashMap::new())),
             config: Arc::new(RwLock::new(crate::config::Config::default())),
             last_ip: Arc::new(Mutex::new(HashMap::new())),
+            last_ipv6: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -65,6 +70,21 @@ impl StatsMgr {
     /// Last-seen report source IP for one host, if any.
     pub fn get_ip(&self, name: &str) -> Option<String> {
         self.last_ip.lock().ok().and_then(|m| m.get(name).cloned())
+    }
+
+    /// Record a host's client-reported outbound public IPv6 (admin display only).
+    pub fn set_ipv6(&self, name: &str, ipv6: String) {
+        if let Ok(mut m) = self.last_ipv6.lock() {
+            m.insert(name.to_string(), ipv6);
+        }
+    }
+
+    /// Last-seen client-reported outbound public IPv6 for one host, if any.
+    pub fn get_ipv6(&self, name: &str) -> Option<String> {
+        self.last_ipv6
+            .lock()
+            .ok()
+            .and_then(|m| m.get(name).cloned())
     }
 
     /// Replace hosts/groups in place, preserving per-host runtime state
@@ -391,6 +411,25 @@ impl StatsMgr {
                                                 write!(o.labels, ";os={s}");
                                             }
                                             break;
+                                        }
+                                    }
+                                }
+                            }
+
+                            // spec（1C/2G/25G）：按实测硬件自动补，免得每台手动填
+                            // labels；memory_total 单位 KB、hdd_total 单位 MB。
+                            // 配置里已写 spec= 的优先，不覆盖。
+                            if !o.labels.contains("spec=") {
+                                if let Some(sys_info) = &o.sys_info {
+                                    let cpu = sys_info.cpu_num;
+                                    let mem_g =
+                                        (o.memory_total as f64 / 1024.0 / 1024.0).round() as u64;
+                                    let disk_g = (o.hdd_total as f64 / 1024.0).round() as u64;
+                                    if cpu > 0 && mem_g > 0 && disk_g > 0 {
+                                        if o.labels.is_empty() {
+                                            write!(o.labels, "spec={cpu}C/{mem_g}G/{disk_g}G");
+                                        } else {
+                                            write!(o.labels, ";spec={cpu}C/{mem_g}G/{disk_g}G");
                                         }
                                     }
                                 }

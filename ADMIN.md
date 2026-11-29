@@ -366,3 +366,24 @@ bundle 文件名没变（main.32884401.js），手机直接用了缓存的旧文
 重启后生效；验证：首页 HTML 含 `?v=7`，带戳的 JS 地址 200 且含延迟行
 标记，5 台全在线。用户侧：手机关掉旧标签页、重新打开链接即可看到；
 只切回旧标签页不刷新是看不到的。
+
+## 展开行 spec 自动生成 + 后台 IP 显示 v6（2026-11-29）
+
+### 问题
+- 用户点开首页展开行，发现最下方那行信息没有：只有 `#序号 + 系统图标`，没有官网示例里的 `1C/2G/20G 📅 2027/03/05`。
+- 原因：展开行最下方那行（`fw(e)`）只渲染 labels 里的四项：os 图标、gid、spec、ndd。试跑 5 台的服务端配置里 labels 是空的，只有服务端自动补的 `os=`，所以 spec/ndd 都没有。TCP/UDP/进程、时延那几行是统计字段，一直是有的，缺的只是 spec/ndd 这一行。
+- 后台 IP 只有 v4：服务端记录的是上报连接的来源 IP，客户端连的是只有 A 记录的域名，所以永远是 v4；服务端的视角里拿不到客户端的 v6。
+
+### spec 自动生成（服务端，stats.rs 补齐）
+- 在 labels 补齐（os= 同一处）加：labels 里没有 `spec=` 时，按实测硬件自动补 `spec={cpu}C/{mem}G/{disk}G`。核数取 `sys_info.cpu_num`（客户端上报），内存 `memory_total`（单位 KB）÷1024÷1024 四舍五入，硬盘 `hdd_total`（单位 MB）÷1024 四舍五入。
+- 配置里已写 `spec=` 的优先，不覆盖。试跑 5 台算出来：jpsbank 1C/2G/25G、kr2arm02 1C/4G/45G、us2amd 2C/1G/45G、sgparm01 1C/4G/45G、kr1arm02 1C/4G/45G。
+- ndd（到期日）不自动生成：续费日期只有用户知道。填法：后台节点表单「到期日」字段（留空沿用标签里的 ndd），或原始配置里 labels 加 `ndd=2027-11-01`；填了之后展开行出现 📅 日期，`expire` 字段也随之有值（到期提醒与首页到期列都用它）。
+
+### 后台 IP 显示 v6（客户端 + 服务端）
+- proto 增加 `string ipv6 = 48`（StatRequest，`common/proto/server_status.proto`）。
+- 客户端 `status::get_network` 在 v6 探测（TCP 连 ipv6.google.com:80）成功时，取该连接的本地地址，就是本机出站公网 v6，启动时一次，写进 `stat_base.ipv6`，随每次上报发给服务端。没 v6 的节点（如 kr2arm02，实查接口上无全局 v6）连不上，字段为空。
+- 服务端 `StatsMgr` 加 `last_ipv6`（与 `last_ip` 同 pattern）：HTTP 与 gRPC 上报处理里收到非空 ipv6 即记录；`GET /api/admin/hosts` 每台附加 `ipv6`；后台节点表 IP 格 v4 下方第二行显示 v6；`/detail` 的 IP 格同样两行。
+- 隐私边界不变：v6 只进后台，不进 stats.json / 首页。实查 5 台 v6：jpsbank `2a12:a304:4:e47::a`、us2amd `2603:c024:c01a:10aa:0:f266:ca88:4f81`、sgparm01 `2603:c024:450a:387e:c437:1a20:a77b:2f34`（另有 HE 隧道地址，以出站主用为准）、kr1arm02 `2001:470:fec1::2`（HE 隧道）等、kr2arm02 无。
+
+### 构建坑
+- 本机 `strip` 是 x86_64 的，认不出 aarch64 二进制（`Unable to recognise the format`），会让整条构建命令在最后一步失败（三个 cargo build 本身都已成功）。aarch64 客户端改用 Bootlin 工具链的 `aarch64-linux-strip`。

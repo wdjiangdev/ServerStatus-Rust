@@ -522,13 +522,24 @@ pub async fn get_detail(
                 remark_str,
                 host.uptime_str,
                 // IP：优先用上报来源 IP（服务端看到的节点公网 IP），其次用客户端
-                // --ip-info 上报的 ip_info.query，都没有才显示占位。
-                crate::G_STATS_MGR
-                    .get()
-                    .and_then(|m| m.get_ip(&host.name))
-                    .filter(|s| !s.is_empty())
-                    .or_else(|| host.ip_info.as_ref().map(|i| i.query.clone()))
-                    .unwrap_or_else(|| "xx.xx.xx.xx".to_string()),
+                // --ip-info 上报的 ip_info.query，都没有才显示占位；有 v6 时第二行
+                // 显示客户端上报的出站公网 v6。
+                {
+                    let v4 = crate::G_STATS_MGR
+                        .get()
+                        .and_then(|m| m.get_ip(&host.name))
+                        .filter(|s| !s.is_empty())
+                        .or_else(|| host.ip_info.as_ref().map(|i| i.query.clone()))
+                        .unwrap_or_else(|| "xx.xx.xx.xx".to_string());
+                    let v6 = crate::G_STATS_MGR
+                        .get()
+                        .and_then(|m| m.get_ipv6(&host.name))
+                        .filter(|s| !s.is_empty());
+                    match v6 {
+                        Some(v6) => format!("{v4}\n{v6}"),
+                        None => v4,
+                    }
+                },
                 sys_info,
                 format!("{addrs}\n{isp}"),
                 di
@@ -622,6 +633,15 @@ pub async fn report(
             .and_then(|n| n.as_str())
         {
             mgr.set_ip(name, peer.ip().to_string());
+            // 客户端上报的出站公网 v6（管理后台显示用；节点没 v6 时为空）
+            if let Some(v6) = json_data
+                .as_ref()
+                .and_then(|v| v.get("ipv6"))
+                .and_then(|s| s.as_str())
+                .filter(|s| !s.is_empty())
+            {
+                mgr.set_ipv6(name, v6.to_string());
+            }
         }
         if mgr.report(json_data.unwrap()).is_err() {
             return StatusCode::BAD_REQUEST;

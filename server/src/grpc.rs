@@ -25,6 +25,13 @@ impl ServerStatus for ServerStatusSrv {
             if let Some(peer) = request.remote_addr() {
                 mgr.set_ip(&request.get_ref().name, peer.ip().to_string());
             }
+            // Client-reported outbound public IPv6 (admin-only display).
+            {
+                let req = request.get_ref();
+                if !req.ipv6.is_empty() {
+                    mgr.set_ipv6(&req.name, req.ipv6.clone());
+                }
+            }
             match serde_json::to_value(request.get_ref()) {
                 Ok(v) => {
                     let _ = mgr.report(v);
