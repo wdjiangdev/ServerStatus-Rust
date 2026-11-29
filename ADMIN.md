@@ -290,5 +290,7 @@ coding.net 分支；后来一次 PUT 节点触发整文件重写，才把这行�
   `into_make_service_with_connect_info::<SocketAddr>()`，否则 ConnectInfo
   拿不到对端地址。
 
-部署（待做）：只换服务端 release 版，客户端不用动；5 台下次上报
-（1 秒间隔）后 IP 即出现；验证后补记录。
+部署（2026-11-29 16:40，已验证）：只换了服务端 release 版（提交 62a4da7，
+二进制 sha256 d1f61a57…，旧版备份 stat_server.bak-20261129-1640），客户端
+不用动。验证：`/api/admin/hosts` 5 台 IP 全对（与已知公网 IP 一致），
+`/detail` 0 个 `xx.xx.xx.xx` 占位，公开 stats.json 不含 ip 键。
