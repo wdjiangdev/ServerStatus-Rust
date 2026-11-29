@@ -263,7 +263,7 @@ fa0de571…、aarch64 18b5321c…）；`client_download_url`、`history.file`
 show_remark 开关实测隐藏/恢复公开备注、`/i` 脚本已带新 GitHub 下载地址。
 ping_tasks 下发验证通过（2026-11-29 14:11）：下发 test-1111（1.1.1.1:80）后
 5 台 4 分钟内全部上报 ping_results（延迟/丢包/均值），全程没重装客户端；
-任务随后已从主控清除，客户端下一轮询自动清掉（待复核）。
+任务随后已从主控清除，14:16 复核 5 台 ping_results 已全部清空。
 
 部署踩的坑：往 config.toml 末尾追加 `client_download_url` 时，它落进了最后
 一个 `[[hosts]]` 表里被静默忽略（TOML 里裸键值属于上一个表头），`/i` 仍走
