@@ -642,6 +642,15 @@ pub async fn report(
             {
                 mgr.set_ipv6(name, v6.to_string());
             }
+            // 客户端版本（StatRequest.version，如 1.8.2；管理后台显示用）
+            if let Some(ver) = json_data
+                .as_ref()
+                .and_then(|v| v.get("version"))
+                .and_then(|s| s.as_str())
+                .filter(|s| !s.is_empty())
+            {
+                mgr.set_version(name, ver.to_string());
+            }
         }
         if mgr.report(json_data.unwrap()).is_err() {
             return StatusCode::BAD_REQUEST;

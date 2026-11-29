@@ -155,6 +155,8 @@ pub async fn list_hosts(_claims: Claims) -> Json<Value> {
                 if let Some(o) = v.as_object_mut() {
                     o.insert("ip".to_string(), Value::String(ip));
                     o.insert("ipv6".to_string(), Value::String(ipv6));
+                    let version = mgr.get_version(&h.name).unwrap_or_default();
+                    o.insert("version".to_string(), Value::String(version));
                 }
             }
             v
@@ -685,6 +687,22 @@ pub async fn install_cmd(
         if let Some(v) = params.get(key) {
             if v.contains(':') {
                 init_url.push_str(&format!("&{key}={v}"));
+            }
+        }
+    }
+    // 安装对话框的附加选项：透传给 /i（init_client 再解析）；去掉引号/反斜杠/
+    // 美元符等危险字符，防注入进渲染出的安装脚本。
+    for key in [
+        "interval", "vnstat", "vnstat-mr", "ping", "tupd", "extra", "debug", "cn",
+        "weight", "type", "loc", "iface", "exclude-iface", "ip-source", "ping-task",
+    ] {
+        if let Some(v) = params.get(key) {
+            let clean: String = v
+                .chars()
+                .filter(|c| !matches!(c, '"' | '\'' | '\\' | '`' | '$' | ';' | '&' | '|' | '<' | '>'))
+                .collect();
+            if !clean.is_empty() {
+                init_url.push_str(&format!("&{key}={clean}"));
             }
         }
     }

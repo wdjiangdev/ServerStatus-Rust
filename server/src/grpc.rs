@@ -32,6 +32,13 @@ impl ServerStatus for ServerStatusSrv {
                     mgr.set_ipv6(&req.name, req.ipv6.clone());
                 }
             }
+            // Client version (admin-only display).
+            {
+                let req = request.get_ref();
+                if !req.version.is_empty() {
+                    mgr.set_version(&req.name, req.version.clone());
+                }
+            }
             match serde_json::to_value(request.get_ref()) {
                 Ok(v) => {
                     let _ = mgr.report(v);

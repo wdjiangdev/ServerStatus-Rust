@@ -45,6 +45,9 @@ pub struct StatsMgr {
     // captures it from its own v6 probe connection; empty when the node
     // has no v6). Admin-only, like last_ip.
     last_ipv6: Arc<Mutex<HashMap<String, String>>>,
+    // Last-seen client version per host (StatRequest.version, e.g. "1.8.2").
+    // Admin-only, like last_ip.
+    last_version: Arc<Mutex<HashMap<String, String>>>,
 }
 
 impl StatsMgr {
@@ -57,6 +60,7 @@ impl StatsMgr {
             config: Arc::new(RwLock::new(crate::config::Config::default())),
             last_ip: Arc::new(Mutex::new(HashMap::new())),
             last_ipv6: Arc::new(Mutex::new(HashMap::new())),
+            last_version: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -77,6 +81,18 @@ impl StatsMgr {
         if let Ok(mut m) = self.last_ipv6.lock() {
             m.insert(name.to_string(), ipv6);
         }
+    }
+
+    /// Record a host's client version (admin display only).
+    pub fn set_version(&self, name: &str, version: String) {
+        if let Ok(mut m) = self.last_version.lock() {
+            m.insert(name.to_string(), version);
+        }
+    }
+
+    /// Last-seen client version for one host, if any.
+    pub fn get_version(&self, name: &str) -> Option<String> {
+        self.last_version.lock().ok().and_then(|m| m.get(name).cloned())
     }
 
     /// Last-seen client-reported outbound public IPv6 for one host, if any.

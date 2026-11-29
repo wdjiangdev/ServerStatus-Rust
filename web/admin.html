@@ -110,7 +110,8 @@
     </div>
     <p class="muted">点“编辑”把一行填进表单再保存；改名不支持，删了重建。删节点不会删它的历史曲线，stats.json 里旧数据 60 秒后随保存刷新。月上限按月流起始日重置，超限只显示、不告警。隐藏的节点不在首页和 stats.json 里显示，后台仍可见。到期提醒默认关闭，在「原始配置」里开。</p>
     <div class="row" id="groupTabs"></div>
-    <div class="table-wrap"><table><thead><tr><th>name</th><th>alias</th><th>分组</th><th>位置</th><th>IP</th><th>类型</th><th>月上限</th><th>到期</th><th>价格</th><th>备注</th><th>标签</th><th>告警/禁用</th><th>操作</th></tr></thead><tbody id="hosts"></tbody></table></div>
+    <div class="row"><input id="h-search" placeholder="Find the server…（名字 / 别名 / 位置 / 分组 / IP）" style="flex:1;min-width:220px" oninput="hostSearch=this.value.trim().toLowerCase();renderHosts()" /> <button class="primary" onclick="addHost()">+ Add</button></div>
+    <div class="table-wrap"><table><thead><tr><th>名字</th><th>版本</th><th>分组</th><th>位置</th><th>IP</th><th>类型</th><th>月上限</th><th>账单</th><th>备注</th><th>标签</th><th>告警/禁用</th><th>操作</th></tr></thead><tbody id="hosts"></tbody></table></div>
     <p class="status" id="st-hosts"></p>
   </section>
 
@@ -171,6 +172,7 @@
       <input id="i-cu" placeholder="联通 cu" />
       <button class="primary" onclick="genInstall()">生成</button>
       <button onclick="copyInstall()">复制 install_sh</button>
+      <button onclick="openInstallDialog(document.getElementById('i-host').value)">安装对话框</button>
     </div>
     <div class="row">
       <input id="i-new-name" placeholder="新主机名，如 hk-node01（字母数字 - _）" style="width:260px" />
@@ -216,6 +218,7 @@ let token = sessionStorage.getItem('ssr_token') || '';
 let hosts = [], groups = [];
 let lastInstall = '';
 let adminGroup = ''; // ''=全部，'__none__'=未分组，其余=分组名
+let hostSearch = ''; // 节点列表搜索框（名字/别名/位置/分组/IP 子串匹配）
 let statsByName = {}; // name -> {monthIn, monthOut}，取自公开 stats.json
 
 async function api(path, opts={}) {
@@ -314,10 +317,13 @@ function expireCell(x){
   return esc(x.expire) + (d<0 ? ' 已过期'+(-d)+'天' : d===0 ? ' 今天到期' : ' 剩'+d+'天');
 }
 function renderHosts(){
-  const list = hosts.filter(h=>!adminGroup || (adminGroup==='__none__' ? !h.group : h.group===adminGroup));
+  const q = hostSearch;
+  const list = hosts.filter(h=>(!adminGroup || (adminGroup==='__none__' ? !h.group : h.group===adminGroup)) && (!q || [h.name,h.alias,h.location,h.group,h.ip,h.ipv6].join(' ').toLowerCase().includes(q)));
   document.getElementById('hosts').innerHTML = list.map(x=>{
     const remark = [x.public_remark?('公开：'+esc(x.public_remark)+(x.show_remark===false?'（首页不显示）':'')):'', x.remark?('私密：'+esc(x.remark)):''].filter(Boolean).join('<br>');
-    return `<tr><td>${esc(x.name)}</td><td>${esc(x.alias)}</td><td>${esc(x.group||'')}</td><td>${esc(x.location)}</td><td>${esc(x.ip||'')}${x.ipv6 ? '<br>' + esc(x.ipv6) : ''}</td><td>${esc(x.type)}</td><td>${limitCell(x)}</td><td>${expireCell(x)}</td><td>${esc(x.price||'')}</td><td class="wrap">${remark}</td><td>${esc(x.labels)}</td><td>${x.notify?'告警':''} ${x.disabled?'禁用':''} ${x.hidden?'隐藏':''} ${x.show_latency===false?'不显示延迟':''}</td><td><button onclick='editHost(${JSON.stringify(x.name)})'>编辑</button> <button onclick='delHost(${JSON.stringify(x.name)}, this)'>删除</button></td></tr>`;
+    const bill = (x.price ? esc(x.price)+(x.billing ? '/'+esc(x.billing) : '') : '免费') + '<br><span class="muted">' + (x.expire ? expireCell(x) : '长期') + '</span>';
+    const ipCell = (x.ip ? esc(x.ip)+' <button onclick="copyText(\''+x.ip+'\',this)">复制</button>' : '') + (x.ipv6 ? '<br>'+esc(x.ipv6)+' <button onclick="copyText(\''+x.ipv6+'\',this)">复制</button>' : '');
+    return `<tr><td><b>${esc(x.name)}</b>${x.alias?'<br><span class="muted">'+esc(x.alias)+'</span>':''}</td><td>${esc(x.version||'')}</td><td>${esc(x.group||'')}</td><td>${esc(x.location)}</td><td>${ipCell}</td><td>${esc(x.type)}</td><td>${limitCell(x)}</td><td>${bill}</td><td class="wrap">${remark}</td><td>${esc(x.labels)}</td><td>${x.notify?'告警':''} ${x.disabled?'禁用':''} ${x.hidden?'隐藏':''} ${x.show_latency===false?'不显示延迟':''}</td><td><button onclick='openInstall(${JSON.stringify(x.name)})'>安装</button> <button onclick='editHost(${JSON.stringify(x.name)})'>编辑</button> <button onclick='billHost(${JSON.stringify(x.name)})'>账单</button> <button onclick='delHost(${JSON.stringify(x.name)}, this)'>删除</button></td></tr>`;
   }).join('');
 }
 function hostForm(){
@@ -385,6 +391,10 @@ function clearHostForm(){
   document.getElementById('h-show-remark').checked=true; document.getElementById('h-hidden').checked=false;
   document.getElementById('h-show-latency').checked=true;
 }
+function addHost(){ clearHostForm(); window.scrollTo({top:0, behavior:'smooth'}); setTimeout(()=>document.getElementById('h-name').focus(), 100); }
+function openInstall(name){ showSection('sec-install'); const s=document.getElementById('i-host'); if([...s.options].some(o=>o.value===name)) s.value=name; genInstall(); window.scrollTo({top:0, behavior:'smooth'}); }
+function billHost(name){ editHost(name); setTimeout(()=>document.getElementById('h-price').focus(), 100); }
+function copyText(v, btn){ navigator.clipboard.writeText(v).then(()=>{ if(btn){ btn.textContent='已复制'; setTimeout(()=>{ btn.textContent='复制'; },1500); } }).catch(()=>{ prompt('复制：', v); }); }
 async function addGroup(){
   const gid=document.getElementById('g-gid').value.trim();
   if(!gid){ setStatus('st-groups', '先填 gid', false); return; }
@@ -499,6 +509,95 @@ async function restartServer(btn){
   confirmBtn(btn, go, '确认重启？');
 }
 if(token){ document.getElementById('login').style.display='none'; document.getElementById('app').style.display='block'; loadAll().catch(()=>{ logout(); }); }
+let dlgHost='', lastDlgInstall='';
+function openInstallDialog(name){
+  if(!name){ setStatus('st-install','先选一个主机',false); return; }
+  if(name.startsWith('g:')){ setStatus('st-install','分组安装请用上面的生成按钮',false); return; }
+  dlgHost=name;
+  const h=hosts.find(x=>x.name===name);
+  document.getElementById('d-host').textContent=name+(h&&h.alias?' ('+h.alias+')':'');
+  document.getElementById('d-type').value=h?h.type||'':'';
+  document.getElementById('d-loc').value=h?h.location||'':'';
+  setDlgOs('linux');
+  document.getElementById('installDlg').style.display='flex';
+  genDlgInstall();
+}
+function closeInstallDialog(){ document.getElementById('installDlg').style.display='none'; }
+function setDlgOs(os){
+  document.querySelectorAll('#d-tabs button').forEach(b=>{ const on=b.dataset.os===os; b.style.fontWeight=on?'bold':''; b.style.background=on?'#ddd':''; });
+  document.getElementById('d-linux').hidden = os!=='linux';
+  document.getElementById('d-other').hidden = os==='linux';
+}
+async function genDlgInstall(){
+  const q=new URLSearchParams({name:dlgHost, proto:document.getElementById('d-proto').value});
+  const base=document.getElementById('d-base').value.trim(); if(base) q.set('base', base);
+  const iv=document.getElementById('d-interval').value.trim(); if(iv) q.set('interval', iv);
+  const mr=document.getElementById('d-vnstat-mr').value.trim(); if(mr) q.set('vnstat-mr', mr);
+  if(document.getElementById('d-vnstat').checked) q.set('vnstat','1');
+  if(document.getElementById('d-noping').checked) q.set('ping','0');
+  if(document.getElementById('d-notupd').checked) q.set('tupd','0');
+  if(document.getElementById('d-noextra').checked) q.set('extra','0');
+  if(document.getElementById('d-debug').checked) q.set('debug','1');
+  for(const k of ['type','loc','iface','exclude-iface']){ const v=document.getElementById('d-'+k).value.trim(); if(v) q.set(k, v); }
+  for(const k of ['cm','ct','cu']){ const v=document.getElementById('d-'+k).value.trim(); if(v) q.set(k, v); }
+  try{
+    const j=await api('/api/admin/install?'+q.toString());
+    document.getElementById('d-cmd').textContent=j.install_sh||'';
+    document.getElementById('d-direct').textContent='手动命令（备用）：\n'+(j.direct_cmd||'');
+    lastDlgInstall=j.install_sh||'';
+  }catch(e){ document.getElementById('d-cmd').textContent='生成失败：'+e.message; }
+}
+function copyDlgInstall(){
+  if(!lastDlgInstall){ setStatus('st-dlg','先点生成命令',false); return; }
+  navigator.clipboard.writeText(lastDlgInstall).then(()=>setStatus('st-dlg','已复制',true)).catch(()=>{ prompt('复制这条命令：', lastDlgInstall); });
+}
 </script>
+<div id="installDlg" style="display:none;position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.6);align-items:flex-start;justify-content:center;padding:40px 12px;overflow:auto" onclick="if(event.target===this)closeInstallDialog()">
+  <div style="background:#fff;border-radius:10px;padding:20px;width:640px;max-width:96vw;color:#111827">
+    <div style="display:flex;align-items:baseline;gap:10px"><h2 style="margin:0;font-size:18px">Install command</h2><span id="d-host" style="color:#6b7280;font-size:14px"></span><span style="flex:1"></span><button onclick="closeInstallDialog()" style="border:none;background:transparent;font-size:18px;cursor:pointer">×</button></div>
+    <div style="display:flex;gap:6px;margin:14px 0" id="d-tabs">
+      <button data-os="linux" onclick="setDlgOs('linux')">Linux</button>
+      <button data-os="windows" onclick="setDlgOs('windows')">Windows</button>
+      <button data-os="macos" onclick="setDlgOs('macos')">macOS</button>
+      <button data-os="docker" onclick="setDlgOs('docker')">Docker</button>
+    </div>
+    <div id="d-linux">
+      <div class="row">
+        <label>上报协议 <select id="d-proto"><option value="http">HTTP</option><option value="grpc">gRPC</option></select></label>
+        <label>base <input id="d-base" placeholder="留空用 config 的 server_url" style="width:260px" /></label>
+        <label>采集间隔(秒) <input id="d-interval" type="number" min="1" placeholder="1" style="width:70px" /></label>
+        <label>月流起始日 <input id="d-vnstat-mr" type="number" min="1" max="28" placeholder="1" style="width:70px" /></label>
+      </div>
+      <div class="row">
+        <label class="check"><input id="d-vnstat" type="checkbox" /> vnstat 月流量</label>
+        <label class="check"><input id="d-noping" type="checkbox" /> 禁用三网延迟探测</label>
+        <label class="check"><input id="d-notupd" type="checkbox" /> 禁用 TCP/UDP/进程统计</label>
+        <label class="check"><input id="d-noextra" type="checkbox" /> 禁用额外信息</label>
+        <label class="check"><input id="d-debug" type="checkbox" /> 调试模式</label>
+      </div>
+      <details><summary>高级选项</summary>
+        <div class="row">
+          <input id="d-type" placeholder="类型，如 kvm" />
+          <input id="d-loc" placeholder="位置，如 jp" />
+          <input id="d-iface" placeholder="仅指定网卡，如 eth0" />
+          <input id="d-exclude-iface" placeholder="排除网卡" />
+        </div>
+        <div class="row">
+          <input id="d-cm" placeholder="移动 cm，如 1.2.3.4:80，留空用后台目标" />
+          <input id="d-ct" placeholder="电信 ct" />
+          <input id="d-cu" placeholder="联通 cu" />
+        </div>
+        <p class="muted">三网目标留空用后台「探测目标」里的值；客户端启动后每 5 分钟还会自动跟后台同步。</p>
+      </details>
+      <div class="row"><button class="primary" onclick="genDlgInstall()">生成命令</button><button onclick="copyDlgInstall()">复制</button></div>
+      <pre id="d-cmd" style="background:#111827;color:#f3f4f6;border-radius:8px;padding:12px;white-space:pre-wrap;word-break:break-all">点生成命令。</pre>
+      <pre id="d-direct" style="background:#f3f4f6;color:#374151;border-radius:8px;padding:12px;white-space:pre-wrap;word-break:break-all"></pre>
+    </div>
+    <div id="d-other" hidden>
+      <p>fork 只提供 Linux 客户端（x86_64 / aarch64 musl），没有 Windows、macOS 或 Docker 镜像。客户端下载见 <a href="https://github.com/wdjiangdev/ServerStatus-Rust/releases/tag/v1.8.2-admin-panel" target="_blank" rel="noopener">GitHub Release</a>。</p>
+    </div>
+    <p class="status" id="st-dlg"></p>
+  </div>
+</div>
 </body>
 </html>

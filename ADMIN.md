@@ -460,3 +460,29 @@ bundle 文件名没变（main.32884401.js），手机直接用了缓存的旧文
   - 输出分三段标明：install_sh 是唯一要在新机器上跑的（推荐，一键安装）；direct_cmd 是备用手动命令；init_url 仅供参考（脚本地址）。
   - 新增「新主机名 + 创建主机并生成命令」：调 POST /api/admin/hosts（只传 name，密码服务端自动生成），成功后刷新下拉框、选中新主机并生成。
 - 部署（2026-11-29 19:33）：服务端 release（sha256 70586bbe…，备份 stat_server.bak-20261129-1931），客户端不用动；公网验证：首页 ?v=12、5/5 在线；开关实测：kr2arm02 关掉后 stats.json show_latency=false、首页名字格延迟行消失、其余 4 台正常，测完已恢复全开；新建主机 API 实测：建 tmp-install-test 成功、删后恢复 5 台。
+
+## 后台节点列表（Komari Node list）+ 安装命令对话框（2026-11-29 晚）
+
+用户 2026-11-29 19:18 截图要求：后台节点列表按 Komari Node list 做，添加主机按 Komari Install command 逻辑做。
+
+### 节点列表（web/admin.html 节点区）
+- 搜索框：名字/别名/位置/分组/IP 子串匹配（与分组页签叠加过滤）。
+- `+ Add`：清空表单、回到顶部、聚焦 name。
+- 列：名字（name 加粗 + alias 灰色小字同格）/ **版本** / 分组 / 位置 / IP（v4+v6，各带「复制」按钮）/ 类型 / 月上限 / **账单**（价格/周期 + 到期日·剩 N 天一格，免费/长期）/ 备注 / 标签 / 告警·禁用 / 操作。
+- 每行操作：安装（跳到安装命令区并选中该主机、生成）/ 编辑 / 账单（打开编辑并聚焦价格）/ 删除。无远程终端（用户 2026-11-29 明确不要）。
+- 私密备注列：备注格同时显示公开（标「公开」）与私密（标「私密」）备注；私密备注从不进 stats.json。
+
+### 客户端版本（服务端改动，无需重装客户端）
+- 客户端每次上报都带 `StatRequest.version`（CARGO_PKG_VERSION，如 1.8.2），服务端之前直接丢掉了。
+- `StatsMgr` 新增 `last_version`（与 last_ip/last_ipv6 同构，admin-only）：HTTP report 从 JSON 体的 "version" 取，gRPC report 从 `request.version` 取；`GET /api/admin/hosts` 每主机附加 `version`。公开 stats.json 不含版本。
+
+### 安装命令对话框（web/admin.html 模态框）
+- 打开：节点列表每行的「安装」，或安装命令区的「安装对话框」按钮（选中的是分组时提示用上面的生成）。
+- 系统选项卡：Linux / Windows / macOS / Docker。fork 只提供 Linux 客户端（x86_64/aarch64 musl），其余三页如实说明并给 GitHub Release 链接，不编造命令。
+- Linux 页选项（全部映射到真实的 /i 参数）：上报协议 HTTP/gRPC、base、采集间隔 interval、月流起始日 vnstat-mr、vnstat、禁用三网延迟探测（ping=0）、禁用 TCP/UDP/进程统计（tupd=0）、禁用额外信息（extra=0）、调试模式；高级：类型/位置/仅指定网卡/排除网卡/三网 cm/ct/cu（留空用后台目标）。
+- 生成：调 `GET /api/admin/install`（同接口），显示 install_sh（主）+ direct_cmd（备用）+ 复制按钮。
+- 服务端：`install_cmd` 除 cm/ct/cu 外，新增透传 interval/vnstat/vnstat-mr/ping/tupd/extra/debug/cn/weight/type/loc/iface/exclude-iface/ip-source/ping-task 到 init_url；透传值去掉 `" ' \ ` $ ; & | < >`，防注入进渲染出的安装脚本。安装目录与服务名仍由 /i 脚本按服务端 workspace 固定（stat_client.service），不是每机可选项。
+
+### 部署记录（2026-11-29 晚）
+- 构建：服务端 release `82e5a860da2923bc72bf2055f23ea93855b387fa51057c9d1978dd5115eb1396`；客户端未动（版本字段是服务端取现成上报）。
+- 部署与验证：[待填]
