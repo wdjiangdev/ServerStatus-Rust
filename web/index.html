@@ -13,15 +13,28 @@
     <link rel="apple-touch-icon" href="/logo192.svg" />
     <link rel="manifest" href="/manifest.json" />
     <title>ServerStatus-Rust</title>
-    <script defer="defer" src="/static/js/main.32884401.js?v=13"></script>
+    <script defer="defer" src="/static/js/main.32884401.js?v=14"></script>
     <link href="/static/css/main.479df68b.css" rel="stylesheet">
     <style>
       /* Mochi 风格首页 chrome（fork 自写，见 ADMIN.md）：顶栏、统计卡片、网速图、搜索、分组、总数。
          节点表格本身是上游 bundle 渲染的，不动。bundle 自带的深色顶栏（#header，含暗色
-         切换）隐藏，页面强制浅色，避免双顶栏和深浅混搭；#body 的负上边距一并清掉。 */
+         切换）隐藏，#body 的负上边距一并清掉。主题：html[data-theme="dark"] 覆盖本页
+         chrome，bundle 的深色走 Chakra 原生 dark: 样式（chakra-ui-color-mode 由脚本定）。 */
       body{background:#f8fafc;margin:0;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#111827;}
       #app>#header{display:none!important;}
       #app>#body{margin-top:0!important;}
+      .ssr-head button.tool{color:#374151;font-size:13px;border:1px solid #d1d5db;border-radius:8px;padding:6px 10px;background:#fff;cursor:pointer;}
+      html[data-theme="dark"] body{background:#0f172a;color:#e2e8f0;}
+      html[data-theme="dark"] .ssr-head .sub{color:#818cf8;}
+      html[data-theme="dark"] .ssr-head a.gh,html[data-theme="dark"] .ssr-head button.tool{color:#cbd5e1;border-color:#475569;background:#1e293b;}
+      html[data-theme="dark"] .ssr-card,html[data-theme="dark"] .ssr-chart-card{background:#1e293b;border-color:#334155;}
+      html[data-theme="dark"] .ssr-card .lb,html[data-theme="dark"] .ssr-card .sub2,html[data-theme="dark"] .ssr-card .vl small,html[data-theme="dark"] .ssr-chart-card .lb,html[data-theme="dark"] .ssr-totals{color:#94a3b8;}
+      html[data-theme="dark"] .ssr-bar{background:#334155;}
+      html[data-theme="dark"] .ssr-searchrow input{background:#1e293b;border-color:#475569;color:#e2e8f0;}
+      html[data-theme="dark"] .ssr-grouprow .gl{color:#cbd5e1;}
+      html[data-theme="dark"] #ssr-group-seg{background:#334155;}
+      html[data-theme="dark"] #ssr-group-seg button{color:#cbd5e1;}
+      html[data-theme="dark"] #ssr-group-seg button.on{background:#1e293b;color:#f1f5f9;}
       .ssr-wrap{max-width:80rem;margin:0 auto;padding:0 16px;}
       .ssr-head{display:flex;align-items:baseline;gap:10px;padding:20px 0 4px;flex-wrap:wrap;}
       .ssr-head h1{font-size:28px;font-weight:800;margin:0;letter-spacing:.5px;}
@@ -60,6 +73,8 @@
         <h1>SERVER MONITORING</h1><span class="sub">ServerStatus-Rust</span>
         <span class="sp"></span>
         <a class="gh" href="https://github.com/wdjiangdev/ServerStatus-Rust" target="_blank" rel="noopener">GitHub</a>
+        <button class="tool" id="ssr-theme-btn" type="button">跟随系统</button>
+        <button class="tool" id="ssr-lang-btn" type="button">EN</button>
         <button class="login" id="ssr-admin-entry" type="button">登录</button>
       </div>
       <div class="ssr-cards" id="ssr-cards">
@@ -82,11 +97,23 @@
     </div>
     <div id="root"></div>
     <script>
-    // 首页 chrome（Mochi 风格，fork 自写）：强制浅色（bundle 的 Chakra 默认深色，顶栏已隐藏），
-    // 每 2 秒读 stats.json 更新卡片/网速图/分组/总数；搜索写 window.__ssrSearch，表格
-    // 按补丁 #5 过滤；React 自身每秒轮询重渲染，过滤 1 秒内生效。
+    // 首页 chrome（Mochi 风格，fork 自写）：主题与语言在 bundle 渲染前定好。
+    // 主题：localStorage ssr-theme（auto 跟随系统 / dark / light），写进 Chakra 的
+    // chakra-ui-color-mode（bundle 深色走 Chakra 原生 dark: 样式）与 html data-theme
+    //（本页 chrome 的 dark CSS）；系统配色变了且处于 auto 时自动跟。语言：
+    // localStorage ssr-lang（zh/en），写进 window.__ssrLang，表格按补丁 #10 切。
+    // 切主题/语言都刷新页面生效；每 2 秒读 stats.json 更新卡片/网速图/分组/总数；
+    // 搜索写 window.__ssrSearch，表格按补丁 #5 过滤；React 自身每秒轮询重渲染，过滤 1 秒内生效。
     (function(){
-    try{localStorage.setItem('chakra-ui-color-mode','light');}catch(e){}
+    window.__ssrLang='zh';try{window.__ssrLang=localStorage.getItem('ssr-lang')||'zh';}catch(e){}
+    var I18N={zh:{login:'登录',admin:'进入后台',dlgTitle:'登录后台',dlgSub:'登录后进入管理页',passPh:'密码',cancel:'取消',signIn:'登录',fillBoth:'用户名和密码都要填',themeAuto:'跟随系统',themeDark:'深色',themeLight:'浅色',langBtn:'EN'},en:{login:'Login',admin:'Admin Panel',dlgTitle:'Admin Login',dlgSub:'Sign in to open the admin panel',passPh:'Password',cancel:'Cancel',signIn:'Sign in',fillBoth:'Username and password are required',themeAuto:'Auto',themeDark:'Dark',themeLight:'Light',langBtn:'中文'}};
+    window.__ssrT=function(k){var L=I18N[window.__ssrLang]||I18N.zh;return L[k]||I18N.zh[k];};
+    function effTheme(){var m='auto';try{m=localStorage.getItem('ssr-theme')||'auto';}catch(e){} if(m==='auto'){return (window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light';} return m;}
+    function applyTheme(){var d=effTheme();try{localStorage.setItem('chakra-ui-color-mode',d);}catch(e){} document.documentElement.setAttribute('data-theme',d); var b=document.getElementById('ssr-theme-btn'); if(b){var m='auto';try{m=localStorage.getItem('ssr-theme')||'auto';}catch(e){} b.textContent=window.__ssrT(m==='auto'?'themeAuto':m==='dark'?'themeDark':'themeLight');} var l=document.getElementById('ssr-lang-btn'); if(l){l.textContent=window.__ssrT('langBtn');}}
+    applyTheme();
+    try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',function(){var m='auto';try{m=localStorage.getItem('ssr-theme')||'auto';}catch(e){} if(m==='auto'){applyTheme();location.reload();}});}catch(e){}
+    document.getElementById('ssr-theme-btn').addEventListener('click',function(){var m='auto';try{m=localStorage.getItem('ssr-theme')||'auto';}catch(e){} var n=m==='auto'?'dark':m==='dark'?'light':'auto';try{localStorage.setItem('ssr-theme',n);}catch(e){} location.reload();});
+    document.getElementById('ssr-lang-btn').addEventListener('click',function(){var n=window.__ssrLang==='en'?'zh':'en';try{localStorage.setItem('ssr-lang',n);}catch(e){} location.reload();});
     window.__ssrGroup='';window.__ssrSearch='';
     var $=function(id){return document.getElementById(id)};
     function fmtB(n){if(n>=1099511627776)return (n/1099511627776).toFixed(2)+' TB';if(n>=1073741824)return (n/1073741824).toFixed(2)+' GB';if(n>=1048576)return (n/1048576).toFixed(2)+' MB';if(n>=1024)return (n/1024).toFixed(2)+' KB';return n+' B';}
@@ -156,15 +183,15 @@
     // 成功后 token 存 sessionStorage 并跳 /admin；已有有效 token 时按钮变“进入后台”。
     (function(){
     var btn=document.getElementById('ssr-admin-entry');
-    function setLoggedIn(){btn.textContent='进入后台';btn.onclick=function(){location.href='/admin'};}
-    function setLoggedOut(){btn.textContent='登录';btn.onclick=openDialog;}
+    function setLoggedIn(){btn.textContent=window.__ssrT('admin');btn.onclick=function(){location.href='/admin'};}
+    function setLoggedOut(){btn.textContent=window.__ssrT('login');btn.onclick=openDialog;}
     function openDialog(){
       if(document.getElementById('ssr-login-overlay'))return;
       var ov=document.createElement('div');ov.id='ssr-login-overlay';
       ov.style.cssText='position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;';
       var box=document.createElement('div');
       box.style.cssText='background:#1f2937;border:1px solid #6b7280;border-radius:8px;padding:20px;width:300px;color:#f3f4f6;';
-      box.innerHTML='<div style="font-size:16px;font-weight:700;margin-bottom:4px">登录后台</div><div style="font-size:12px;color:#9ca3af;margin-bottom:12px">登录后进入管理页</div><input id="ssr-login-user" placeholder="admin" style="width:100%;box-sizing:border-box;padding:8px;margin-bottom:8px;background:#111827;border:1px solid #6b7280;border-radius:4px;color:#f3f4f6" /><input id="ssr-login-pass" type="password" placeholder="密码" style="width:100%;box-sizing:border-box;padding:8px;margin-bottom:8px;background:#111827;border:1px solid #6b7280;border-radius:4px;color:#f3f4f6" /><p id="ssr-login-err" style="color:#f87171;font-size:13px;min-height:18px;margin:4px 0"></p><div style="display:flex;gap:8px;justify-content:flex-end"><button id="ssr-login-cancel" style="padding:7px 14px;background:#4b5563;color:#f3f4f6;border:1px solid #6b7280;border-radius:4px;cursor:pointer">取消</button><button id="ssr-login-go" style="padding:7px 14px;background:#2563eb;color:#fff;border:1px solid #2563eb;border-radius:4px;cursor:pointer">登录</button></div>';
+      box.innerHTML='<div style="font-size:16px;font-weight:700;margin-bottom:4px">'+window.__ssrT('dlgTitle')+'</div><div style="font-size:12px;color:#9ca3af;margin-bottom:12px">'+window.__ssrT('dlgSub')+'</div><input id="ssr-login-user" placeholder="admin" style="width:100%;box-sizing:border-box;padding:8px;margin-bottom:8px;background:#111827;border:1px solid #6b7280;border-radius:4px;color:#f3f4f6" /><input id="ssr-login-pass" type="password" placeholder="'+window.__ssrT('passPh')+'" style="width:100%;box-sizing:border-box;padding:8px;margin-bottom:8px;background:#111827;border:1px solid #6b7280;border-radius:4px;color:#f3f4f6" /><p id="ssr-login-err" style="color:#f87171;font-size:13px;min-height:18px;margin:4px 0"></p><div style="display:flex;gap:8px;justify-content:flex-end"><button id="ssr-login-cancel" style="padding:7px 14px;background:#4b5563;color:#f3f4f6;border:1px solid #6b7280;border-radius:4px;cursor:pointer">'+window.__ssrT('cancel')+'</button><button id="ssr-login-go" style="padding:7px 14px;background:#2563eb;color:#fff;border:1px solid #2563eb;border-radius:4px;cursor:pointer">'+window.__ssrT('signIn')+'</button></div>';
       ov.appendChild(box);document.body.appendChild(ov);
       function close(){document.body.removeChild(ov);}
       ov.addEventListener('click',function(e){if(e.target===ov)close();});
@@ -173,11 +200,11 @@
       async function doLogin(){
         var err=box.querySelector('#ssr-login-err');err.textContent='';
         var u=user.value.trim(),p=pass.value;
-        if(!u||!p){err.textContent='用户名和密码都要填';return;}
+        if(!u||!p){err.textContent=window.__ssrT('fillBoth');return;}
         try{
           var r=await fetch('/api/admin/authorize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:u,password:p})});
           var j=await r.json();
-          if(!r.ok)throw new Error(j.error||'登录失败');
+          if(!r.ok)throw new Error(j.error||'Sign in failed');
           sessionStorage.setItem('ssr_token',j.access_token);
           location.href='/admin';
         }catch(e){err.textContent=e.message;}
