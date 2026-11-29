@@ -26,10 +26,6 @@ UW_CAP_DEF = (
     'children:Kb(u,1,e.si?1:0)+"/"+Kb(e.traffic_limit,1,e.si?1:0)+" · "+p+"%"})]})}'
 )
 
-GROUP_PILL = (
-    'e.group&&(0,Be.jsx)("div",{style:{display:"inline-block",border:"1px solid #6b7280",'
-    'borderRadius:"4px",padding:"0 4px",fontSize:"11px"},children:e.group})'
-)
 REMARK_LINE = (
     'e.public_remark&&(0,Be.jsx)("div",{style:{fontSize:"11px",color:"#9ca3af"},'
     'children:e.public_remark})'
@@ -94,20 +90,18 @@ PATCHES = [
         "uw(e,e.network_in-e.last_network_in,e.network_out-e.last_network_out)",
         "uwCap(e,e.network_in-e.last_network_in,e.network_out-e.last_network_out)",
     ),
-    # 3. 桌面名字格：追加分组 pill + 公开备注
+    # 3. 桌面名字格：追加公开备注（分组 pill 已按用户要求去掉，不再显示）
     (
         '(0,Be.jsx)("td",{className:"w-20 min-w-min",children:(0,Be.jsx)("div",'
         '{className:"mx-auto max-w-xs truncate pr-1",children:e.alias})})',
         '(0,Be.jsxs)("td",{className:"w-20 min-w-min",children:[(0,Be.jsx)("div",'
         '{className:"mx-auto max-w-xs truncate pr-1",children:e.alias}),'
-        + GROUP_PILL + "," + REMARK_LINE + "]})",
+        + REMARK_LINE + "]})",
     ),
-    # 4. 手机展开行名字区 fw(e)：追加分组 pill + 公开备注
+    # 4. 手机展开行名字区 fw(e)：追加公开备注（分组已按用户要求去掉）
     (
         't.get("ndd")})]})]})}',
         't.get("ndd")})]}),'
-        'e.group&&(0,Be.jsx)("span",{style:{border:"1px solid #6b7280",borderRadius:"4px",'
-        'padding:"0 4px",fontSize:"11px"},children:e.group}),'
         'e.public_remark&&(0,Be.jsx)("span",{style:{fontSize:"11px",color:"#9ca3af"},'
         'children:e.public_remark})]})}',
     ),
