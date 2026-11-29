@@ -80,6 +80,14 @@ impl crate::notifier::Notifier for TGBot {
     }
 
     fn notify(&self, e: &Event, stat: &HostStat) -> Result<()> {
+        // [komari] 到期提醒
+        if let Event::Expire = *e {
+            let content = crate::notifier::render_expire(stat);
+            if !content.is_empty() {
+                self.send_notify(format!("{}\n{}", self.config.title, content))?;
+            }
+            return Ok(());
+        }
         render_template(
             self.kind(),
             get_tag(e),
@@ -88,6 +96,7 @@ impl crate::notifier::Notifier for TGBot {
         )
         .map(|content| match *e {
             Event::NodeUp | Event::NodeDown => self.send_notify(content).unwrap(),
+            Event::Expire => {}
             Event::Custom => {
                 info!("render.custom.tpl => {content}");
                 if !content.is_empty() {

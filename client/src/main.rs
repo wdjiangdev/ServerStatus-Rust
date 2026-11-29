@@ -20,6 +20,7 @@ type GenericError = Box<dyn std::error::Error + Send + Sync>;
 type Result<T> = std::result::Result<T, GenericError>;
 mod geoip;
 mod grpc;
+mod ping_task;
 mod status;
 mod sys_info;
 mod vnstat;
@@ -174,6 +175,22 @@ pub struct Args {
     proxy: String,
     #[arg(long, env = "SSR_NO_PROXY", default_value = "", help = "no proxy, eg: ip-api.com")]
     no_proxy: String,
+    // [komari] 自定义延迟监测
+    #[arg(
+        long = "ping-task",
+        env = "SSR_PING_TASK",
+        default_values_t = Vec::<String>::new(),
+        value_delimiter = ',',
+        help = "ping tasks, eg: 'HK@1.1.1.1:443,Google@icmp:8.8.8.8'"
+    )]
+    ping_task: Vec<String>,
+    #[arg(
+        long = "ping-task-interval",
+        env = "SSR_PING_TASK_INTERVAL",
+        default_value_t = 5,
+        help = "ping task interval (s)"
+    )]
+    ping_task_interval: u64,
 }
 
 impl Args {
@@ -200,6 +217,9 @@ fn sample_all(args: &Args, stat_base: &StatRequest) -> StatRequest {
     status::sample(args, &mut stat_rt);
     #[cfg(all(feature = "sysinfo", not(feature = "native")))]
     sys_info::sample(args, &mut stat_rt);
+
+    // [komari]
+    stat_rt.ping_results = ping_task::results();
 
     stat_rt.latest_ts = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
 
@@ -405,11 +425,23 @@ async fn main() -> Result<()> {
         }
     }
 
+    // 自定义延迟任务：先从主控拉一次（/api/ping-tasks），拉到就覆盖启动参数
+    //（含空列表：主控没配任务时客户端也不跑；拉不到才留启动参数）
+    if args.addr.starts_with("http") {
+        if let Some(tasks) = status::fetch_ping_tasks(&args.addr).await {
+            info!("ping tasks from server: {:?}", tasks);
+            args.ping_task = tasks;
+        }
+    }
+
     status::start_all_ping_collect_t(&args);
     if !args.disable_ping {
-        // 之后每 5 分钟轮询主控，目标变了自动切
-        status::start_ping_targets_watcher(args.addr.clone());
+        // 之后每 5 分钟轮询主控，目标 / 任务变了自动切
+        status::start_ping_targets_watcher(args.addr.clone(), args.ping_task_interval);
     }
+    // [komari]
+    args.ping_task.retain(|e| !e.trim().is_empty());
+    ping_task::start(&args.ping_task, args.ping_task_interval);
     let (ipv4, ipv6) = status::get_network(&args);
     eprintln!("get_network (ipv4, ipv6) => ({ipv4}, {ipv6})");
 

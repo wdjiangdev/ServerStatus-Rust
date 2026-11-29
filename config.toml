@@ -24,8 +24,14 @@ admin_pass = ""
 # 自定义标签 labels = "os=centos;ndd=2022/11/25;spec=2C/4G/60G;"
 # os 标签可选，不填则使用上报数据，ndd(next due date) 下次续费时间, spec 为主机规格
 # os 可用值 centos debian ubuntu alpine pi arch windows linux macos android freebsd
+# [komari 增强] 以下字段均可选:
+#   expire  = "2026-12-31"  到期日 (也支持 2026/12/31), 不填时自动读取 labels 里的 ndd
+#   price   = "$5"          价格, 原样展示
+#   billing = "月付"         计费周期, 原样展示
+#   remark  = "备注"         卡片上展示的备注
+#   hidden  = true          不在公开页面 / 公开接口中展示 (管理接口仍可见)
 hosts = [
-  {name = "h1", password = "p1", alias = "n1", location = "🏠", type = "kvm", labels = "os=freebsd;ndd=2022/11/25;spec=2C/4G/60G;"},
+  {name = "h1", password = "p1", alias = "n1", location = "🏠", type = "kvm", labels = "os=freebsd;spec=2C/4G/60G;", expire = "2026-12-31", price = "$5", billing = "月付", remark = "主力机"},
   {name = "h2", password = "p2", alias = "n2", location = "🏢", type = "kvm", disabled = false},
   {name = "h3", password = "p3", alias = "n3", location = "🏡", type = "kvm", monthstart = 1},
   {name = "h4", password = "p4", alias = "n4", location = "cn", type = "kvm", notify = true, labels = "ndd=2022/11/25;spec=2C/4G/60G;"},
@@ -57,9 +63,54 @@ group_gc = 30
 # stat_client 默认安装的路径
 workspace = "/opt/ServerStatus"
 
-# 不开启告警，可忽略后面配置，或者删除不需的通知方式
 # 告警间隔默认为30s
 notify_interval = 30
+
+# ===================== [komari 增强] =====================
+# 首页主题: "default" 原版界面 | "komari" 卡片式面板
+# 两种界面都可直接访问: /dash 卡片面板, /node?name=xx 节点详情(历史曲线), /classic 原版
+web_theme = "komari"
+# 站点名称, 显示在卡片面板标题
+site_name = "ServerStatus"
+# 一键安装脚本(/i)使用的客户端下载地址, 留空则使用官方 release (官方客户端不支持延迟监测任务)
+# {arch} 会被替换为 x86_64 / aarch64, 文件需为 zip, 内含 stat_client
+# client_download_url = "https://example.com/ssr/client-{arch}-unknown-linux-musl.zip"
+client_download_url = ""
+
+# 延迟监测任务, 一键安装脚本会自动把这些任务写进客户端启动参数 (--ping-task)
+# target: tcp 写 "host:port"; icmp 写 "icmp:host" (需要客户端系统有 ping 命令)
+# 手动安装的客户端可自行加参数: --ping-task "香港@1.1.1.1:443,谷歌@icmp:8.8.8.8" --ping-task-interval 5
+ping_tasks = [
+  # {name = "Cloudflare", target = "1.1.1.1:443"},
+  # {name = "Google DNS", target = "icmp:8.8.8.8"},
+]
+
+# 历史负载 / 延迟曲线
+[history]
+enabled = true
+# 采样间隔(秒), 最小 10
+interval = 60
+# 保留时长(小时)
+retention_hours = 72
+# 落盘文件(每 5 分钟保存一次, 退出时也会保存), 相对路径基于工作目录
+file = "history.json"
+
+# 到期提醒, 通过下面已启用的通知方式(tgbot/wechat/email/log/webhook)发送
+[expire_notify]
+enabled = false
+# 剩余天数命中这些值时提醒(0 = 当天到期), 每台机器每天最多提醒一次
+days = [7, 3, 1, 0]
+# 过期后继续每天提醒的天数, 0 表示过期后不再提醒
+overdue_days = 3
+# 每天几点(服务器本地时间)之后发送
+hour = 10
+# 文案模板(jinja), 可用变量 host.alias host.location host.expire host.expire_days host.price host.billing host.remark
+# tpl = "⏰ {{host.alias}} 还有 {{host.expire_days}} 天到期"
+# webhook 方式: 脚本里 event == "Expire" 时可直接使用 expire_msg 变量
+# ========================================================
+
+# 不开启告警，可忽略后面配置，或者删除不需的通知方式
+# 告警间隔默认为30s (notify_interval 已移到上方)
 # https://core.telegram.org/bots/api
 # https://jinja.palletsprojects.com/en/3.0.x/templates/#if
 [tgbot]
@@ -186,6 +237,9 @@ enabled = false
       },
       "NodeUp" => {     // 上线
           message = `😆 ${host.location} ${host.name} 主机恢复上线啦`;
+      },
+      "Expire" => {     // [komari] 到期提醒
+          message = expire_msg;
       }
     }
 
@@ -228,6 +282,9 @@ enabled = false
       },
       "NodeUp" => {     // 上线
           message = `😆 ${host.location} ${host.name} 主机恢复上线啦`;
+      },
+      "Expire" => {     // [komari] 到期提醒
+          message = expire_msg;
       }
     }
 
@@ -262,6 +319,9 @@ enabled = false
       },
       "NodeUp" => {     // 上线
           message = `😆 ${host.location} ${host.name} 主机恢复上线啦`;
+      },
+      "Expire" => {     // [komari] 到期提醒
+          message = expire_msg;
       }
     }
 
@@ -303,6 +363,9 @@ enabled = false
       },
       "NodeUp" => {     // 上线
           message = `😆 ${host.location} ${host.name} 主机恢复上线啦`;
+      },
+      "Expire" => {     // [komari] 到期提醒
+          message = expire_msg;
       }
     }
 

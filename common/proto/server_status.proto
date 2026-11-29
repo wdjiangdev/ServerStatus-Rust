@@ -47,6 +47,15 @@ message DiskInfo {
   uint64 free = 6;
 }
 
+// [komari] 自定义延迟监测任务结果
+message PingResult {
+  string name = 1;
+  string target = 2;
+  double latency = 3;   // ms, 最近一次, 失败为 -1
+  double loss = 4;      // 丢包率 0-100 (最近 N 次窗口)
+  double avg = 5;       // ms, 窗口内成功探测的平均值
+}
+
 message StatRequest {
   string name = 1;
   string version = 2;
@@ -112,6 +121,8 @@ message StatRequest {
   // false: KiB (1024), true: KB (1000)
   bool si = 45;
   repeated DiskInfo disks = 46;
+  // [komari] 自定义延迟监测
+  repeated PingResult ping_results = 47;
 }
 
 message Response {

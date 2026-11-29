@@ -19,6 +19,8 @@ pub enum Event {
     NodeUp,
     NodeDown,
     Custom,
+    // [komari] 到期提醒
+    Expire,
 }
 
 fn get_tag(e: &Event) -> &'static str {
@@ -26,7 +28,23 @@ fn get_tag(e: &Event) -> &'static str {
         Event::NodeUp => "NodeUp",
         Event::NodeDown => "NodeDown",
         Event::Custom => "Custom",
+        Event::Expire => "Expire",
     }
+}
+
+// [komari] 到期提醒文案, 模板见 config.toml [expire_notify].tpl
+pub const EXPIRE_KIND: &str = "expire_notify";
+pub fn init_expire_tpl(tpl: &str) {
+    crate::jinja::add_template(EXPIRE_KIND, "tpl", tpl.to_string());
+}
+pub fn render_expire(stat: &HostStat) -> String {
+    crate::jinja::render_template(
+        EXPIRE_KIND,
+        "tpl",
+        minijinja::context!(host => stat, ip_info => stat.ip_info, sys_info => stat.sys_info),
+        true,
+    )
+    .unwrap_or_default()
 }
 
 pub trait Notifier {

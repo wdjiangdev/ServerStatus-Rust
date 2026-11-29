@@ -30,10 +30,72 @@ pub async fn get_stats_json() -> impl IntoResponse {
     )
 }
 
+// [komari] 首页: 按 web_theme 选择原版或卡片面板
+pub async fn home() -> Response {
+    let theme = crate::config_snapshot().web_theme;
+    if theme.eq_ignore_ascii_case("komari") {
+        crate::assets::komari_index_handler().await.into_response()
+    } else {
+        crate::assets::index_handler().await.into_response()
+    }
+}
+
+// [komari] 站点信息
+pub async fn get_site_info() -> Json<Value> {
+    let cfg = crate::config_snapshot();
+    Json(json!({
+        "site_name": if cfg.site_name.is_empty() { "ServerStatus" } else { cfg.site_name.as_str() },
+        "web_theme": cfg.web_theme,
+        "history": {
+            "enabled": cfg.history.enabled,
+            "interval": cfg.history.interval,
+            "retention_hours": cfg.history.retention_hours,
+        },
+        "ping_tasks": cfg.ping_tasks.iter().map(|t| t.name.clone()).collect::<Vec<_>>(),
+        "version": env!("CARGO_PKG_VERSION"),
+    }))
+}
+
+// [komari] 历史数据 /api/history/{name}?hours=24
+pub async fn get_history(Path(name): Path<String>, Query(params): Query<HashMap<String, String>>) -> Response {
+    let cfg = crate::config_snapshot();
+    if !cfg.history.enabled {
+        return (StatusCode::NOT_FOUND, "history disabled").into_response();
+    }
+    let mgr = G_STATS_MGR.get().unwrap();
+    if !mgr.is_public_host(&name) {
+        return (StatusCode::NOT_FOUND, "404").into_response();
+    }
+    let hours = params
+        .get("hours")
+        .and_then(|h| h.parse::<u64>().ok())
+        .unwrap_or(24)
+        .clamp(1, cfg.history.retention_hours.max(1));
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let mut v = crate::history::query(&name, hours, now);
+    v["interval"] = json!(cfg.history.interval);
+    Json(v).into_response()
+}
+
 #[allow(unused)]
 pub fn get_site_config_json() -> impl IntoResponse {
     // TODO
     ([(header::CONTENT_TYPE, "application/json")], "{}")
+}
+
+/// GET /api/ping-tasks — public, no auth: clients poll it on start and
+/// every 5 minutes for the custom latency tasks (config ping_tasks).
+/// The client treats the server list as the source of truth, including
+/// an empty list; flags/env are only the fallback when the fetch fails.
+pub async fn get_ping_tasks() -> Json<Value> {
+    let cfg = crate::config_snapshot();
+    Json(json!({
+        "code": 0,
+        "ping_tasks": cfg.ping_tasks,
+    }))
 }
 
 /// GET /api/ping-targets — public, no auth: clients poll it on start and
@@ -110,12 +172,30 @@ pub async fn init_client(uri: Uri, req_header: HeaderMap, Query(params): Query<H
     let mut scheme = "http".to_string();
     let mut server_url = String::new();
     let mut workspace = String::new();
+    let mut client_url = String::new();
+    let mut ping_task_opt = String::new();
 
     // load deploy config
     {
         let cfg = config_snapshot();
         server_url.clone_from(&cfg.server_url);
         workspace.clone_from(&cfg.workspace);
+        // [komari]
+        client_url.clone_from(&cfg.client_download_url);
+        let tasks: Vec<String> = cfg
+            .ping_tasks
+            .iter()
+            .filter(|t| !t.target.is_empty())
+            .map(|t| {
+                let name: String = t.name.chars().filter(|c| !matches!(c, '"' | '\'' | ',' | '@' | '`' | '$')).collect();
+                if name.is_empty() {
+                    t.target.clone()
+                } else {
+                    format!("{name}@{}", t.target)
+                }
+            })
+            .collect();
+        ping_task_opt.clone_from(&tasks.join(","));
     }
     // build server url
     if server_url.is_empty() {
@@ -239,6 +319,11 @@ pub async fn init_client(uri: Uri, req_header: HeaderMap, Query(params): Query<H
         let _ = write!(client_opts, r" --interval {interval}");
     }
 
+    // [komari] 延迟监测任务
+    if !ping_task_opt.is_empty() && !params.get("ping-task").is_some_and(|p| p.eq("0")) {
+        let _ = write!(client_opts, r#" --ping-task "{ping_task_opt}""#);
+    }
+
     let ip_source = params.get("ip-source").unwrap_or(&invalid);
     if !ip_source.is_empty() {
         let _ = write!(client_opts, r#" --ip-source "{ip_source}""#);
@@ -253,6 +338,7 @@ pub async fn init_client(uri: Uri, req_header: HeaderMap, Query(params): Query<H
             domain => domain, scheme => scheme,
             server_url => server_url, workspace => workspace,
             client_opts => client_opts,
+            client_url => client_url,
             pkg_version => env!("CARGO_PKG_VERSION"),
         ),
         false,

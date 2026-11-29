@@ -142,6 +142,13 @@ impl crate::notifier::Notifier for Webhook {
 
             let mut scope = Scope::new();
             scope.push("event", get_tag(e));
+            // [komari] 到期提醒文案, 脚本里可用 expire_msg
+            let expire_msg = if let Event::Expire = *e {
+                crate::notifier::render_expire(stat)
+            } else {
+                String::new()
+            };
+            scope.push("expire_msg", expire_msg);
             scope.push("host", to_dynamic(stat)?);
             scope.push("config", to_dynamic(r)?);
             scope.push("ip_info", to_dynamic(stat.ip_info.as_ref())?);

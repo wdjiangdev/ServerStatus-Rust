@@ -456,20 +456,89 @@ fn apply_ping_targets(t: &PingTargets) {
 }
 
 /// Poll the server every 5 minutes; on change, the ping threads pick the
-/// new target up on their next 1s tick (no restart).
-pub fn start_ping_targets_watcher(addr: String) {
+/// new target up on their next 1s tick (no restart). Custom ping tasks
+/// are re-applied the same way (old task threads exit on the next tick).
+pub fn start_ping_targets_watcher(addr: String, ping_task_interval: u64) {
     tokio::spawn(async move {
         // the first tick fires immediately; startup already fetched once
         let mut interval = tokio::time::interval(Duration::from_secs(300));
         interval.tick().await;
+        let mut last_tasks = crate::ping_task::current_specs();
         loop {
             interval.tick().await;
             match fetch_ping_targets(&addr).await {
                 Some(t) => apply_ping_targets(&t),
                 None => error!("fetch ping targets failed, keep current"),
             }
+            match fetch_ping_tasks(&addr).await {
+                Some(tasks) => {
+                    if tasks != last_tasks {
+                        info!("ping tasks update: {:?} => {:?}", last_tasks, tasks);
+                        crate::ping_task::apply_specs(&tasks, ping_task_interval);
+                        last_tasks = tasks;
+                    }
+                }
+                None => error!("fetch ping tasks failed, keep current"),
+            }
         }
     });
+}
+
+/// Custom latency tasks pulled from the server (GET {report-base}/api/ping-tasks).
+#[derive(Debug, Deserialize)]
+pub struct ServerPingTask {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub target: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct PingTasksResp {
+    #[serde(default)]
+    pub ping_tasks: Vec<ServerPingTask>,
+}
+
+fn ping_tasks_url(addr: &str) -> Option<String> {
+    if !addr.starts_with("http") {
+        return None;
+    }
+    let base = addr.trim_end_matches("/report").trim_end_matches('/');
+    Some(format!("{base}/api/ping-tasks"))
+}
+
+/// Fetch the server-stored custom ping tasks once, as `--ping-task` spec
+/// strings ("name@target"). None = server unreachable, old server, or
+/// invalid payload — the caller keeps flags.
+pub async fn fetch_ping_tasks(addr: &str) -> Option<Vec<String>> {
+    let url = ping_tasks_url(addr)?;
+    let client = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(5))
+        .build()
+        .ok()?;
+    let resp = client
+        .get(&url)
+        .timeout(Duration::from_secs(5))
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let body: PingTasksResp = resp.json().await.ok()?;
+    Some(
+        body.ping_tasks
+            .iter()
+            .filter(|t| !t.target.is_empty())
+            .map(|t| {
+                if t.name.is_empty() {
+                    t.target.clone()
+                } else {
+                    format!("{}@{}", t.name, t.target)
+                }
+            })
+            .collect(),
+    )
 }
 
 pub fn sample(args: &Args, stat: &mut StatRequest) {

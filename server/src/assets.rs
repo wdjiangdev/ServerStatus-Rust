@@ -13,6 +13,14 @@ pub async fn index_handler() -> impl IntoResponse {
     static_handler(&"/index.html".parse::<Uri>().unwrap())
 }
 
+// [komari] 卡片式面板
+pub async fn komari_index_handler() -> impl IntoResponse {
+    static_handler(&"/komari/index.html".parse::<Uri>().unwrap())
+}
+pub async fn komari_node_handler() -> impl IntoResponse {
+    static_handler(&"/komari/node.html".parse::<Uri>().unwrap())
+}
+
 #[allow(unused)]
 #[allow(clippy::unused_async)]
 pub async fn admin_index_handler() -> impl IntoResponse {

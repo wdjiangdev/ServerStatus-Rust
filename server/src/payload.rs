@@ -1,7 +1,7 @@
 #![deny(warnings)]
 #![allow(clippy::struct_excessive_bools)]
 use serde::{Deserialize, Serialize};
-use stat_common::server_status::{DiskInfo, IpInfo, SysInfo};
+use stat_common::server_status::{DiskInfo, IpInfo, PingResult, SysInfo};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -110,6 +110,21 @@ pub struct HostStat {
     pub si: bool,
     #[serde(default = "Default::default", skip_serializing)]
     pub disks: Vec<DiskInfo>,
+
+    // [komari] 自定义延迟监测结果
+    #[serde(default = "Default::default")]
+    pub ping_results: Vec<PingResult>,
+    // [komari] 到期 / 价格信息 (来自服务端配置)
+    #[serde(skip_deserializing)]
+    pub expire: String,
+    #[serde(skip_deserializing)]
+    pub expire_days: Option<i64>,
+    #[serde(skip_deserializing)]
+    pub price: String,
+    #[serde(skip_deserializing)]
+    pub billing: String,
+    #[serde(skip_serializing, skip_deserializing)]
+    pub hidden: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

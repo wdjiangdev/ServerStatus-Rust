@@ -28,6 +28,7 @@ mod assets;
 mod auth;
 mod config;
 mod grpc;
+mod history;
 mod http;
 mod jinja;
 mod jwt;
@@ -108,6 +109,7 @@ fn create_app_router() -> Router {
         .route("/report", post(http::report))
         .route("/json/stats.json", get(http::get_stats_json))
         .route("/api/ping-targets", get(http::get_ping_targets))
+        .route("/api/ping-tasks", get(http::get_ping_tasks))
         .route("/api/admin/authorize", post(jwt::authorize))
         .route("/api/admin/hosts", get(admin::list_hosts).post(admin::create_host))
         .route(
@@ -129,8 +131,15 @@ fn create_app_router() -> Router {
         .route("/detail", get(http::get_detail))
         .route("/map", get(http::get_map))
         .route("/i", get(http::init_client))
+        .route("/api/history/{name}", get(http::get_history))
+        .route("/api/site", get(http::get_site_info))
+        .route("/api/admin/raw-config", get(admin::get_raw).post(admin::save_raw))
+        .route("/api/admin/restart", post(admin::restart))
+        .route("/dash", get(assets::komari_index_handler))
+        .route("/node", get(assets::komari_node_handler))
+        .route("/classic", get(assets::index_handler))
         .route("/admin", get(assets::admin_index_handler))
-        .route("/", get(assets::index_handler))
+        .route("/", get(http::home))
         .fallback(fallback)
         .layer(cors_layer)
 }
@@ -188,6 +197,7 @@ async fn main() -> Result<(), anyhow::Error> {
         config::from_env()
     } else {
         eprintln!("✨ run in normal mode, load conf from local file `{}", &args.config);
+        let _ = admin::CONFIG_PATH.set(args.config.clone());
         config::from_file(&args.config)
     };
     let Some(cfg) = loaded else {
@@ -238,6 +248,13 @@ async fn main() -> Result<(), anyhow::Error> {
         process::exit(0);
     }
 
+    // [komari] 到期提醒模板 & 历史数据
+    notifier::init_expire_tpl(&snap.expire_notify.tpl);
+    if snap.history.enabled {
+        history::load(&snap.history);
+    }
+
+    // init mgr
     let mut mgr = crate::stats::StatsMgr::new();
     mgr.init(cfg_arc.clone(), notifies)?;
     if G_STATS_MGR.set(mgr).is_err() {
@@ -256,6 +273,11 @@ async fn main() -> Result<(), anyhow::Error> {
         .with_graceful_shutdown(shutdown_signal())
         .await
         .unwrap();
+
+    // [komari] 退出前保存历史数据
+    if snap.history.enabled {
+        history::save(&snap.history);
+    }
 
     Ok(())
 }

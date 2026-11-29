@@ -15,7 +15,7 @@ use std::thread;
 use std::time::Duration;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use crate::config::{Host, HostGroup};
+use crate::config::{ExpireNotifyConfig, HistoryConfig, Host, HostGroup};
 use crate::notifier::{Event, Notifier};
 use crate::payload::{HostStat, StatsResp};
 use std::sync::RwLock;
@@ -207,7 +207,19 @@ impl StatsMgr {
                         stat_t.group = info.group.clone();
                         stat_t.traffic_limit = info.traffic_limit;
                         stat_t.traffic_limit_type = info.traffic_limit_type.clone();
-                        stat_t.public_remark = info.public_remark.clone();
+                        // 公开备注：show_remark=false 时不下发（首页可选显示）
+                        stat_t.public_remark = if info.show_remark {
+                            info.public_remark.clone()
+                        } else {
+                            String::new()
+                        };
+
+                        // [komari] 到期 / 价格
+                        stat_t.expire = info.expire.clone();
+                        stat_t.expire_days = crate::config::expire_days(&info.expire);
+                        stat_t.price = info.price.clone();
+                        stat_t.billing = info.billing.clone();
+                        stat_t.hidden = info.hidden;
 
                         // !group
                         if !info.alias.is_empty() {
@@ -288,6 +300,14 @@ impl StatsMgr {
             let mut latest_save_ts = 0_u64;
             let mut latest_group_gc = 0_u64;
             let mut latest_alert_check_ts = 0_u64;
+            // [komari]
+            let mut latest_history_ts = 0_u64;
+            let mut latest_history_save_ts = std::time::SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_secs();
+            let mut expire_notified: HashMap<String, String> = HashMap::new();
+            let mut latest_expire_check_ts = 0_u64;
             move || loop {
                 thread::sleep(Duration::from_millis(500));
 
@@ -295,10 +315,25 @@ impl StatsMgr {
                 let now = resp.updated;
                 let mut any_notified = false;
                 // Hot-reloadable thresholds: read live config each tick.
-                let (offline_threshold, notify_interval, group_gc) = cfg_arc
-                    .read()
-                    .map(|c| (c.offline_threshold, c.notify_interval, c.group_gc))
-                    .unwrap_or((30, 30, 30));
+                let (offline_threshold, notify_interval, group_gc, history_cfg, expire_cfg) =
+                    cfg_arc
+                        .read()
+                        .map(|c| {
+                            (
+                                c.offline_threshold,
+                                c.notify_interval,
+                                c.group_gc,
+                                c.history.clone(),
+                                c.expire_notify.clone(),
+                            )
+                        })
+                        .unwrap_or((
+                            30,
+                            30,
+                            30,
+                            HistoryConfig::default(),
+                            ExpireNotifyConfig::default(),
+                        ));
 
                 // group gc
                 if latest_group_gc + group_gc < now {
@@ -394,9 +429,78 @@ impl StatsMgr {
                         }
                     }
                 }
-                //
+                // [komari] 历史记录
+                if history_cfg.enabled {
+                    if latest_history_ts + history_cfg.interval.max(10) <= now {
+                        latest_history_ts = now;
+                        crate::history::record(&history_cfg, now, &resp.servers, offline_threshold);
+                    }
+                    if latest_history_save_ts + 300 < now {
+                        latest_history_save_ts = now;
+                        crate::history::save(&history_cfg);
+                    }
+                }
+
+                // [komari] 到期提醒, 每分钟检查一次
+                if expire_cfg.enabled && latest_expire_check_ts + 60 < now {
+                    latest_expire_check_ts = now;
+                    let local_now = Local::now();
+                    if local_now.hour() >= expire_cfg.hour {
+                        let today = local_now.format("%Y-%m-%d").to_string();
+                        let hosts: Vec<Host> = hosts_map
+                            .lock()
+                            .map(|hm| hm.values().cloned().collect())
+                            .unwrap_or_default();
+                        let stats: HashMap<String, Arc<HostStat>> =
+                            stat_map.lock().map(|m| m.clone()).unwrap_or_default();
+                        for h in hosts {
+                            if h.disabled {
+                                continue;
+                            }
+                            let Some(days) = crate::config::expire_days(&h.expire) else {
+                                continue;
+                            };
+                            let hit = expire_cfg.days.contains(&days)
+                                || (days < 0 && -days <= expire_cfg.overdue_days);
+                            if !hit || expire_notified.get(&h.name).is_some_and(|d| d.eq(&today)) {
+                                continue;
+                            }
+                            expire_notified.insert(h.name.clone(), today.clone());
+                            let mut st = stats.get(&h.name).map_or_else(
+                                || HostStat {
+                                    name: h.name.clone(),
+                                    alias: h.alias.clone(),
+                                    location: h.location.clone(),
+                                    host_type: h.r#type.clone(),
+                                    ..Default::default()
+                                },
+                                |o| (**o).clone(),
+                            );
+                            st.expire.clone_from(&h.expire);
+                            st.expire_days = Some(days);
+                            st.price.clone_from(&h.price);
+                            st.billing.clone_from(&h.billing);
+                            st.public_remark.clone_from(&h.public_remark);
+                            if st.alias.is_empty() {
+                                st.alias = h.name.clone();
+                            }
+                            info!("expire notify => {} {} days", h.name, days);
+                            notifier_tx.send((Event::Expire, Arc::new(st)));
+                        }
+                    }
+                }
+
+                // [komari] 公开接口隐藏 hidden 主机
                 if let Ok(mut o) = resp_json.lock() {
-                    *o = serde_json::to_string(&resp).unwrap();
+                    if resp.servers.iter().any(|s| s.hidden) {
+                        let public = StatsResp {
+                            updated: resp.updated,
+                            servers: resp.servers.iter().filter(|s| !s.hidden).cloned().collect(),
+                        };
+                        *o = serde_json::to_string(&public).unwrap();
+                    } else {
+                        *o = serde_json::to_string(&resp).unwrap();
+                    }
                 }
                 if let Ok(mut o) = stats_data.lock() {
                     *o = resp;
@@ -444,6 +548,14 @@ impl StatsMgr {
             }
         }
         Ok(())
+    }
+
+    // [komari] 是否为公开主机
+    pub fn is_public_host(&self, name: &str) -> bool {
+        self.stats_data
+            .lock()
+            .map(|d| d.servers.iter().any(|s| s.name == name && !s.hidden))
+            .unwrap_or(false)
     }
 
     pub fn get_all_info(&self) -> Result<serde_json::Value> {

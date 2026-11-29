@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/favicon.png">
+  <title>ServerStatus</title>
+  <link rel="stylesheet" href="/komari/komari.css">
+  <script src="/komari/common.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1 id="site">ServerStatus</h1>
+    <div class="tools">
+      <input class="search" id="q" placeholder="搜索节点…">
+      <button class="btn" onclick="K.toggleTheme()">🌓</button>
+      <a class="btn" href="/classic">经典视图</a>
+      <a class="btn" href="/admin">后台</a>
+    </div>
+  </header>
+
+  <section class="summary" id="summary"></section>
+  <div class="groups" id="groups"></div>
+  <section class="grid" id="grid"><div class="empty">加载中…</div></section>
+  <footer>Powered by <a href="https://github.com/zdz/ServerStatus-Rust" target="_blank">ServerStatus-Rust</a> · Komari 风格面板</footer>
+</div>
+<script>
+(function () {
+  let group = localStorage.getItem('ssr-group') || '';
+  let data = [];
+  const $ = (id) => document.getElementById(id);
+  $('q').addEventListener('input', render);
+
+  K.site().then((s) => {
+    $('site').textContent = s.site_name || 'ServerStatus';
+    document.title = s.site_name || 'ServerStatus';
+  });
+
+  function bar(label, p, right) {
+    p = Math.max(0, Math.min(100, p));
+    return '<div class="row"><span class="l">' + label + '</span><div class="bar"><i class="' + K.lvl(p) + '" style="width:' +
+      p.toFixed(1) + '%"></i></div><span class="r">' + right + '</span></div>';
+  }
+
+  function card(s) {
+    const on = K.online(s);
+    const mem = K.pct(s.memory_used, s.memory_total);
+    const hdd = K.pct(s.hdd_used, s.hdd_total);
+    const [mi, mo] = K.monthTraffic(s);
+    const os = K.label(s.labels, 'os');
+    const spec = K.label(s.labels, 'spec');
+    let pings = '';
+    (s.ping_results || []).slice(0, 4).forEach((p) => {
+      const cls = p.latency < 0 || p.loss >= 20 ? 'bad' : p.latency > 200 || p.loss >= 5 ? 'warn' : 'ok';
+      pings += '<span class="tag ' + cls + '" title="' + K.esc(p.target) + ' 丢包 ' + p.loss + '%">' + K.esc(p.name) + ' ' +
+        (p.latency < 0 ? '超时' : Math.round(p.latency) + 'ms') + '</span>';
+    });
+    return '<a class="card' + (on ? '' : ' off') + '" href="/node?name=' + encodeURIComponent(s.name) + '">' +
+      '<div class="ch">' + K.flag(s.location) + '<span class="name">' + K.esc(s.alias || s.name) + '</span>' +
+      (s.type ? '<span class="tag">' + K.esc(s.type) + '</span>' : '') +
+      '<span class="dot' + (on ? ' on' : '') + '" title="' + (on ? '在线' : '离线') + '"></span></div>' +
+      bar('CPU', s.cpu, (s.cpu || 0).toFixed(1) + '%') +
+      bar('内存', mem, K.bytes(s.memory_used * 1024, s.si, 1) + ' / ' + K.bytes(s.memory_total * 1024, s.si, 1)) +
+      bar('硬盘', hdd, K.bytes(s.hdd_used * 1024 * 1024, s.si, 1) + ' / ' + K.bytes(s.hdd_total * 1024 * 1024, s.si, 1)) +
+      '<div class="kv">' +
+      '<div>↓ <b>' + K.speed(s.network_rx, s.si) + '</b></div><div>↑ <b>' + K.speed(s.network_tx, s.si) + '</b></div>' +
+      '<div>本月 ↓ <b>' + K.bytes(mi, s.si) + '</b></div><div>本月 ↑ <b>' + K.bytes(mo, s.si) + '</b></div>' +
+      '<div>负载 <b>' + (s.load_1 || 0).toFixed(2) + '</b></div><div>在线 <b>' + K.esc(s.uptime || '-') + '</b></div>' +
+      '</div>' +
+      '<div class="foot">' + (os ? '<span class="tag">' + K.esc(os) + '</span>' : '') +
+      (spec ? '<span class="tag">' + K.esc(spec) + '</span>' : '') + K.priceTag(s) + K.expireTag(s) + pings +
+      (s.public_remark ? '<span class="tag" title="备注">' + K.esc(s.public_remark) + '</span>' : '') + '</div></a>';
+  }
+
+  function render() {
+    const q = $('q').value.trim().toLowerCase();
+    // 分组 = type
+    const groups = [...new Set(data.map((s) => s.type).filter(Boolean))];
+    if (group && !groups.includes(group)) group = '';
+    $('groups').innerHTML = groups.length > 1
+      ? ['', ...groups].map((g) => '<button class="btn' + (g === group ? ' active' : '') + '" data-g="' + K.esc(g) + '">' +
+        (g ? K.esc(g) : '全部') + '</button>').join('')
+      : '';
+    $('groups').querySelectorAll('button').forEach((b) => b.onclick = () => {
+      group = b.dataset.g; localStorage.setItem('ssr-group', group); render();
+    });
+
+    const list = data.filter((s) => (!group || s.type === group) &&
+      (!q || (s.alias + ' ' + s.name + ' ' + s.location + ' ' + s.type + ' ' + s.labels).toLowerCase().includes(q)));
+    $('grid').innerHTML = list.length ? list.map(card).join('') : '<div class="empty">没有节点</div>';
+
+    // 汇总
+    const on = data.filter(K.online);
+    const si = data.length ? data[0].si : false;
+    const rx = on.reduce((a, s) => a + (s.network_rx || 0), 0);
+    const tx = on.reduce((a, s) => a + (s.network_tx || 0), 0);
+    let mi = 0, mo = 0;
+    data.forEach((s) => { const [a, b] = K.monthTraffic(s); mi += a; mo += b; });
+    const soon = data.filter((s) => s.expire_days != null && s.expire_days <= 7).length;
+    $('summary').innerHTML = [
+      ['在线节点', on.length + ' / ' + data.length],
+      ['实时网速', '↓ ' + K.speed(rx, si) + '  ↑ ' + K.speed(tx, si)],
+      ['本月流量', '↓ ' + K.bytes(mi, si) + '  ↑ ' + K.bytes(mo, si)],
+      ['7 天内到期', soon + ' 台'],
+    ].map((x) => '<div class="sum"><div class="k">' + x[0] + '</div><div class="v">' + x[1] + '</div></div>').join('');
+  }
+
+  async function load() {
+    try {
+      const r = await fetch('/json/stats.json', { cache: 'no-store' });
+      const j = await r.json();
+      data = j.servers || [];
+      render();
+    } catch (e) { /* ignore */ }
+  }
+  load();
+  setInterval(load, 2000);
+})();
+</script>
+</body>
+</html>

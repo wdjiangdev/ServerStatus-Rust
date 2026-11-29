@@ -176,3 +176,83 @@ SSR 侧实现（本 fork，只改 `web/` 静态文件，服务端不用动）：
   节点表单改三列带标签格子；表格去竖线、只留底边，包一层横向滚动不再挤断字；
   保存类按钮蓝色主按钮。首页分组页签改浅色分段控制器（灰胶囊底、选中白底带阴影），
   登录按钮挂进同一行右侧（白底细边框），不再是悬浮深灰药丸。
+
+## 与他人 v2 版（Komari 功能合集）的合并（2026-11-29，用户让“把它的也包括进来”）
+
+来源：用户给的包 `ssr-komari-20261129-v2.tar_0_uc8v.gz`（`~/workspace/user/files/`），
+对方基于同一上游基线 485b2dd 改的。补丁 `source/komari-changes.patch` 对上游干净，
+合进本 fork 时三个文件有冲突（client/src/main.rs、server/src/config.rs、
+server/src/main.rs），手动解了；其余文件直接合入。
+
+用户定的口径（2026-11-29 13:26）：
+- 后台功能把对方的也包括进来，但 admin 的逻辑按我的（JWT + 热加载，不走对方的
+  Basic 认证 + 保存重启；对方的 `/admin` 整页没要，原始配置编辑器并进我的 `/admin`
+  做一个新区）。
+- remark 做成首页可选显示（每节点一个“首页显示公开备注”开关）。
+- 首页面板按我的（经典首页 + 分组页签 + 登录入口）；对方的卡片面板只作为附加页 `/dash`。
+
+合进来的对方功能：
+- 到期/价格/续费提醒：Host/HostGroup 加 `expire/price/billing/hidden`；`expire` 为空
+  时沿用标签里的 `ndd=`；`[expire_notify]`（默认关闭，到期前 7/3/1/0 天、当天及过期后
+  每天提醒，提醒文案走 `[expire_notify].tpl` 的 minijinja 模板，经 tgbot/wechat/
+  email/log/webhook 发，webhook 脚本里可用 `expire_msg`）。到期检查在 stats 循环里
+  每分钟跑一次（只在当天配置的 hour 之后发，每天每机只发一次）。
+- 自定义延迟任务：客户端 `--ping-task "名称@host:port,名称2@icmp:1.1.1.1"` 与
+  `--ping-task-interval`（默认 5 秒）；TCP 测建连耗时，ICMP 调系统 `ping` 命令
+  （客户端上要有 `ping`）；结果经 proto 新消息 `PingResult`（`StatRequest.ping_results = 47`）
+  上报；服务端 config 有 `ping_tasks = [{name, target}]`，`/i` 安装脚本默认带上。
+- 历史负载曲线：`server/src/history.rs`，每 `history.interval` 秒（默认 60）对在线
+  主机采样一次（CPU/内存/swap/磁盘/负载/上下行/TCP/UDP/进程数/三网延迟丢包/自定义任
+  务），内存环形队列 + 每 5 分钟落盘 `history.file`（默认 `history.json`，相对路径
+  按服务端启动目录解析，试跑配绝对路径）+ 退出前保存，启动自动加载；
+  `GET /api/history/{name}?hours=24` 列式返回；`HistoryConfig.enabled` 默认 true，
+  保留 `retention_hours` 默认 72 小时。`/node?name=xx` 详情页画 1h/6h/24h/3d 曲线。
+- Komari 风格前端（`web/komari/*`，纯静态）：`/dash` 卡片面板（状态、CPU/内存/磁盘
+  条、速率、月流量、价格、到期倒计时、延迟徽章、按类型分组、搜索、深色模式、汇总条），
+  `/node` 详情页；`web_theme = "komari"` 时 `/` 走卡片面板，`web_theme` 默认仍是
+  `"default"`（经典首页），`/classic` 永远是经典首页。`GET /api/site` 返回站点信息。
+- 一键安装客户端下载地址：config 的 `client_download_url`（`{arch}` 替换为
+  x86_64/aarch64），`/i` 优先从它下载客户端，解决上游 v1.8.2 发布缺失导致的 404。
+  试跑用本 fork 的 GitHub Release 地址（见下）。
+
+没按对方原样要的东西（有意的分歧，KOMARI_CHANGES.md 描述的是对方原版，以这里为准）：
+- 对方的 `/admin`（Basic 认证 + 节点表格 inline 编辑 + 保存重启）没要；对方的
+  `server/src/admin.rs` 没合（只抽了里面的 `validate` / 备份写回 / 重启逻辑重写进
+  我的 `admin.rs`，走 JWT）。对方的 `web/komari/admin.html` 已删。
+- 对方的 `remark` 是公开的（进 stats.json、/dash 显示）；我的 `remark` 是私密的、
+  永不进 stats.json。合并口径：对方的 remark 一律映射到我的 `public_remark`；
+  统计补齐、到期提醒、/dash 都读 `public_remark`。私密 `remark` 只在后台（节点表单、
+  `/detail`）出现。
+- 对方改任务要重装客户端（他们文档里自己写的已知限制）。本 fork 改了：客户端启动
+  拉一次 `/api/ping-tasks`，之后每 5 分钟轮询，列表变了旧任务线程下一轮自动退出、
+  新线程按新列表启动（`ping_task.rs` 的代次机制），不用重装；主控的列表是唯一事实
+  来源（含空列表，拉不到才留启动参数）。`--disable-ping` 时不轮询。
+- `toml_edit` 依赖没留：对方用它做 hosts 段落级写回；我的节点表格走 `apply_config`
+  整文件重写，原始配置编辑器直接写原文，都不需要它。
+
+新增的后台（我的 `/admin`，JWT + 热加载）：
+- 节点表单加：到期日、价格、计费周期、隐藏、「首页显示公开备注」开关；节点表加
+  到期（带剩余天数）、价格两列，告警/禁用格加隐藏标记；备注格在公开备注被关掉时标
+  “首页不显示”。`show_remark` 默认 true；关掉后 stats.json 里 `public_remark`
+  为空串（首页与 /dash 都不显示，备注本身还存在配置里，后台随时能看到能改）。
+- 动态分组表单加：到期日、价格、计费周期、备注、隐藏；分组表加到期/价格/备注三列。
+- 侧边栏新区「原始配置」：textarea 编辑整份 config.toml，校验 / 保存（热加载）/
+  重新加载 / 仅重启。保存前校验（TOML 语法、name/gid 重复、空密码、到期日格式、
+  监听地址格式），自动备份 `config.toml.bak.<时间戳>`（保留最近 10 个），写回原文
+  保留注释；监听地址/TLS 变了会提示需点「重启服务端」。重启是原地 `exec` 自身
+  （延迟 1 秒，先保存历史数据，随机管理员密码/jwt secret 经环境变量沿用，systemd
+  下同一 PID 换新进程）。cloud 模式（环境变量配置）下不可编辑。
+- 到期提醒、延迟任务（`ping_tasks`）、历史记录配置都在「原始配置」里改；
+  到期提醒默认关闭。
+
+发布与 /i 修复：
+- Release 构建（musl 静态，x86_64 + aarch64）打 tag `v1.8.2-admin-panel` 发到本 fork
+  的 GitHub Release，附 `client-x86_64-unknown-linux-musl.zip` 与
+  `client-aarch64-unknown-linux-musl.zip`（zip 里是 `stat_client`）；试跑 config 的
+  `client_download_url` 指到该 Release 地址，`/i` 从此不再 404。
+- Release 服务端二进制也替换了试跑的 debug 版：release 版资源内嵌，不再需要把
+  `web/` 拷到绿云主机上的编译期路径（之前 debug 版的临时办法）。
+
+部署（待做）：服务端换 release 版 + 5 台客户端全换 release 版；
+`client_download_url`、`history.file`（绝对路径）、`[expire_notify]`（默认关闭）
+写进试跑 config；验证后补记录。

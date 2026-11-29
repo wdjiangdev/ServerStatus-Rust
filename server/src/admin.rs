@@ -19,9 +19,12 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
+use once_cell::sync::OnceCell;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::fs;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
 use crate::config::{Config, Host, HostGroup};
@@ -45,6 +48,13 @@ where
     next.save_to_file(&path)
         .map_err(|e| format!("save config.toml failed: {e}"))?;
 
+    Ok(push_config(next))
+}
+
+/// Push an already-built config into the running server without
+/// re-persisting it (used by the raw-config editor, which writes the
+/// raw text itself so comments are preserved).
+fn push_config(next: Config) -> Config {
     // 1. live config
     if let Some(lock) = crate::G_CONFIG.get() {
         if let Ok(mut guard) = lock.write() {
@@ -60,7 +70,7 @@ where
     }
     // 3. notifiers (tgbot/wechat/email/log/webhook)
     crate::rebuild_notifiers();
-    Ok(next)
+    next
 }
 
 fn gen_password() -> String {
@@ -98,6 +108,18 @@ pub struct HostInput {
     pub remark: String,
     #[serde(default)]
     pub public_remark: String,
+    // 首页是否显示公开备注（默认显示；关掉后 stats.json 里 public_remark 为空）
+    #[serde(default = "default_true")]
+    pub show_remark: bool,
+    // [komari] 到期 / 价格 / 计费周期 / 隐藏
+    #[serde(default)]
+    pub expire: String,
+    #[serde(default)]
+    pub price: String,
+    #[serde(default)]
+    pub billing: String,
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 fn normalize_limit_type(s: &str) -> String {
@@ -155,6 +177,11 @@ pub async fn create_host(
         traffic_limit_type: normalize_limit_type(&input.traffic_limit_type),
         remark: input.remark,
         public_remark: input.public_remark,
+        show_remark: input.show_remark,
+        expire: input.expire,
+        price: input.price,
+        billing: input.billing,
+        hidden: input.hidden,
         ..Default::default()
     };
     match apply_config(|cfg| {
@@ -206,6 +233,11 @@ pub async fn update_host(
         h.traffic_limit_type = normalize_limit_type(&input.traffic_limit_type);
         h.remark = input.remark;
         h.public_remark = input.public_remark;
+        h.show_remark = input.show_remark;
+        h.expire = input.expire;
+        h.price = input.price;
+        h.billing = input.billing;
+        h.hidden = input.hidden;
         Ok(())
     }) {
         Ok(cfg) => (StatusCode::OK, Json(json!({ "code": 0, "hosts": cfg.hosts }))).into_response(),
@@ -242,6 +274,17 @@ pub struct GroupInput {
     pub notify: bool,
     #[serde(default)]
     pub labels: String,
+    // [komari] 到期 / 价格 / 备注 / 隐藏（分组备注是公开口径，进节点的 public_remark）
+    #[serde(default)]
+    pub expire: String,
+    #[serde(default)]
+    pub price: String,
+    #[serde(default)]
+    pub billing: String,
+    #[serde(default)]
+    pub remark: String,
+    #[serde(default)]
+    pub hidden: bool,
 }
 
 pub async fn list_groups(_claims: Claims) -> Json<Value> {
@@ -269,6 +312,11 @@ pub async fn create_group(
         r#type: input.host_type,
         notify: input.notify,
         labels: input.labels,
+        expire: input.expire,
+        price: input.price,
+        billing: input.billing,
+        remark: input.remark,
+        hidden: input.hidden,
         ..Default::default()
     };
     match apply_config(|cfg| {
@@ -546,6 +594,217 @@ pub async fn install_cmd(
             "direct_cmd": direct,
             "init_url": init_url,
         })),
+    )
+        .into_response()
+}
+
+// ---------------------------------------------------------------- raw config
+//
+// [komari] 原始 config.toml 编辑器：校验、备份、写回原文（保留注释），
+// 保存后热加载生效（监听地址 / TLS 除外，那几项需点「重启服务端」）。
+// 认证走本页的 JWT，不走 Basic；节点表格仍用上面的 /api/admin/hosts
+// （热加载），不在这里另起一套。
+
+// 运行时环境变量：重启后沿用随机生成的管理员密码 / jwt secret
+pub const RT_ADMIN_USER: &str = "SSR_RT_ADMIN_USER";
+pub const RT_ADMIN_PASS: &str = "SSR_RT_ADMIN_PASS";
+pub const RT_JWT_SECRET: &str = "SSR_RT_JWT_SECRET";
+
+// 配置文件路径；cloud 模式（环境变量配置）下为空，不可在线编辑
+pub static CONFIG_PATH: OnceCell<String> = OnceCell::new();
+
+fn config_path() -> Option<&'static String> {
+    CONFIG_PATH.get().filter(|p| !p.is_empty())
+}
+
+/// 校验配置内容，返回可读的错误
+pub fn validate(content: &str) -> Result<Config, String> {
+    let cfg = toml::from_str::<Config>(content).map_err(|e| format!("配置解析失败: {e}"))?;
+    let mut names = HashSet::new();
+    for h in &cfg.hosts {
+        if h.name.trim().is_empty() {
+            return Err("hosts 中存在空的 name".into());
+        }
+        if h.password.is_empty() {
+            return Err(format!("主机 {} 的 password 不能为空", h.name));
+        }
+        if !names.insert(h.name.clone()) {
+            return Err(format!("主机 name 重复: {}", h.name));
+        }
+        if !h.expire.is_empty() && crate::config::expire_days(&h.expire).is_none() {
+            return Err(format!(
+                "主机 {} 的到期日格式不对: {} (应为 2026-12-31)",
+                h.name, h.expire
+            ));
+        }
+    }
+    let mut gids = HashSet::new();
+    for g in &cfg.hosts_group {
+        if g.gid.trim().is_empty() || g.password.is_empty() {
+            return Err("hosts_group 中存在空的 gid 或 password".into());
+        }
+        if !gids.insert(g.gid.clone()) {
+            return Err(format!("分组 gid 重复: {}", g.gid));
+        }
+    }
+    if cfg.http_addr.parse::<std::net::SocketAddr>().is_err() {
+        return Err(format!("http_addr 格式不对: {}", cfg.http_addr));
+    }
+    if cfg.grpc_addr.parse::<std::net::SocketAddr>().is_err() {
+        return Err(format!("grpc_addr 格式不对: {}", cfg.grpc_addr));
+    }
+    Ok(cfg)
+}
+
+// 备份 + 写入（先写 .tmp 再 rename；只保留最近 10 个备份）
+fn write_config(path: &str, content: &str) -> Result<String, String> {
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let bak = format!("{path}.bak.{ts}");
+    fs::copy(path, &bak).map_err(|e| format!("备份失败 {bak}: {e}"))?;
+    if let Some(dir) = std::path::Path::new(path).parent() {
+        let dir = if dir.as_os_str().is_empty() {
+            std::path::Path::new(".")
+        } else {
+            dir
+        };
+        let fname = std::path::Path::new(path)
+            .file_name()
+            .map(|f| f.to_string_lossy().to_string())
+            .unwrap_or_default();
+        if let Ok(rd) = fs::read_dir(dir) {
+            let mut baks: Vec<_> = rd
+                .filter_map(std::result::Result::ok)
+                .map(|e| e.path())
+                .filter(|p| {
+                    p.file_name()
+                        .is_some_and(|f| f.to_string_lossy().starts_with(&format!("{fname}.bak.")))
+                })
+                .collect();
+            baks.sort();
+            while baks.len() > 10 {
+                let _ = fs::remove_file(baks.remove(0));
+            }
+        }
+    }
+    let tmp = format!("{path}.tmp");
+    fs::write(&tmp, content).map_err(|e| format!("写入失败: {e}"))?;
+    fs::rename(&tmp, path).map_err(|e| format!("写入失败: {e}"))?;
+    Ok(bak)
+}
+
+// 延迟 1 秒后重新执行自身，让配置生效（保存历史数据，沿用随机管理员密码）
+pub fn schedule_restart() {
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_millis(1000));
+        let snap = crate::config_snapshot();
+        if snap.history.enabled {
+            crate::history::save(&snap.history);
+        }
+        restart_now();
+    });
+}
+
+#[cfg(unix)]
+fn restart_now() {
+    use std::os::unix::process::CommandExt;
+    let exe = match std::env::current_exe() {
+        Ok(e) => e,
+        Err(e) => {
+            error!("restart: current_exe err {e:?}");
+            std::process::exit(0);
+        }
+    };
+    let mut cmd = std::process::Command::new(exe);
+    cmd.args(std::env::args_os().skip(1));
+    let snap = crate::config_snapshot();
+    if let Some(u) = &snap.admin_user {
+        cmd.env(RT_ADMIN_USER, u);
+    }
+    if let Some(p) = &snap.admin_pass {
+        cmd.env(RT_ADMIN_PASS, p);
+    }
+    if let Some(s) = &snap.jwt_secret {
+        cmd.env(RT_JWT_SECRET, s);
+    }
+    eprintln!("♻️  config changed, restarting ...");
+    let e = cmd.exec();
+    // exec 失败则退出，交给 systemd / docker 重启
+    error!("restart exec err {e:?}, exit");
+    std::process::exit(0);
+}
+
+#[cfg(not(unix))]
+fn restart_now() {
+    // 非 unix 直接退出，交给服务管理器重启
+    std::process::exit(0);
+}
+
+pub async fn get_raw(_claims: Claims) -> Json<Value> {
+    let Some(path) = config_path() else {
+        return Json(json!({ "code": 1, "message": "cloud 模式（环境变量配置）不支持在线编辑" }));
+    };
+    match fs::read_to_string(path) {
+        Ok(content) => Json(json!({ "code": 0, "editable": true, "path": path, "content": content })),
+        Err(e) => Json(json!({ "code": 1, "message": format!("读取 {path} 失败: {e}") })),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct RawReq {
+    content: String,
+    #[serde(default)]
+    dry_run: bool,
+}
+
+pub async fn save_raw(_claims: Claims, Json(req): Json<RawReq>) -> Response {
+    let Some(path) = config_path() else {
+        return err(StatusCode::BAD_REQUEST, "cloud 模式不支持在线编辑");
+    };
+    if let Err(e) = validate(&req.content) {
+        return err(StatusCode::BAD_REQUEST, &e);
+    }
+    if req.dry_run {
+        return (
+            StatusCode::OK,
+            Json(json!({ "code": 0, "message": "校验通过" })),
+        )
+            .into_response();
+    }
+    // validate 已过，from_str 不会 panic；走 from_str 拿 startup 同款规整
+    //（ndd→expire 回填、admin 随机密码沿用），再热加载。
+    let Some(mut next) = crate::config::from_str(&req.content) else {
+        return err(StatusCode::BAD_REQUEST, "配置解析失败");
+    };
+    next.rebuild_maps();
+    let cur = crate::config_snapshot();
+    let need_restart = next.http_addr != cur.http_addr
+        || next.grpc_addr != cur.grpc_addr
+        || next.tls_dir != cur.tls_dir;
+    match write_config(path, &req.content) {
+        Ok(bak) => {
+            push_config(next);
+            let mut msg = format!("已保存，旧配置备份为 {bak}，已热加载生效");
+            if need_restart {
+                msg.push_str("；监听地址已改，需点「重启服务端」生效");
+            }
+            (
+                StatusCode::OK,
+                Json(json!({ "code": 0, "message": msg })),
+            )
+                .into_response()
+        }
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, &e),
+    }
+}
+
+pub async fn restart(_claims: Claims) -> Response {
+    schedule_restart();
+    (
+        StatusCode::OK,
+        Json(json!({ "code": 0, "message": "服务端正在重启（约 2 秒），页面稍后自动恢复" })),
     )
         .into_response()
 }

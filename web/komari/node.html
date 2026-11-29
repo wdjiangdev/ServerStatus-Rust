@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="robots" content="noindex">
+  <link rel="icon" href="/favicon.png">
+  <title>节点详情</title>
+  <link rel="stylesheet" href="/komari/komari.css">
+  <script src="/komari/common.js"></script>
+  <script src="/komari/chart.js"></script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1 id="title"><a href="/dash">←</a> <span id="nm">节点</span></h1>
+    <div class="tools" id="ranges">
+      <button class="btn" data-h="1">1 小时</button>
+      <button class="btn" data-h="6">6 小时</button>
+      <button class="btn active" data-h="24">24 小时</button>
+      <button class="btn" data-h="72">3 天</button>
+      <button class="btn" onclick="K.toggleTheme()">🌓</button>
+    </div>
+  </header>
+
+  <section class="panel"><h3>基本信息</h3><div class="info" id="info">加载中…</div></section>
+  <section class="panel" id="pingPanel" style="display:none"><h3>延迟监测（实时）</h3>
+    <table class="pingtbl"><thead><tr><th>任务</th><th>目标</th><th>当前</th><th>平均</th><th>丢包</th></tr></thead><tbody id="pingRows"></tbody></table>
+  </section>
+
+  <section class="charts">
+    <div class="panel"><h3>CPU (%)</h3><div id="c-cpu"></div></div>
+    <div class="panel"><h3>内存 / Swap / 硬盘 (%)</h3><div id="c-mem"></div></div>
+    <div class="panel"><h3>网络速率</h3><div id="c-net"></div></div>
+    <div class="panel"><h3>负载 (1 分钟)</h3><div id="c-load"></div></div>
+    <div class="panel"><h3>连接 / 进程数</h3><div id="c-conn"></div></div>
+    <div class="panel"><h3>三网延迟 (ms)</h3><div id="c-isp"></div></div>
+    <div class="panel" id="p-ping" style="display:none"><h3>自定义延迟 (ms)</h3><div id="c-ping"></div></div>
+    <div class="panel" id="p-loss" style="display:none"><h3>自定义丢包 (%)</h3><div id="c-loss"></div></div>
+  </section>
+  <footer id="foot"></footer>
+</div>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const name = new URLSearchParams(location.search).get('name') || '';
+  let hours = Number(localStorage.getItem('ssr-hours') || 24);
+  let si = false;
+  const charts = {};
+
+  document.querySelectorAll('#ranges button[data-h]').forEach((b) => {
+    b.classList.toggle('active', Number(b.dataset.h) === hours);
+    b.onclick = () => {
+      hours = Number(b.dataset.h); localStorage.setItem('ssr-hours', hours);
+      document.querySelectorAll('#ranges button[data-h]').forEach((x) => x.classList.toggle('active', x === b));
+      loadHistory();
+    };
+  });
+  K.onTheme = () => Object.values(charts).forEach((c) => c.draw());
+
+  function chart(id, opts) {
+    if (charts[id]) charts[id].setData(opts); else charts[id] = new LineChart($(id), opts);
+  }
+
+  async function loadNow() {
+    try {
+      const j = await (await fetch('/json/stats.json', { cache: 'no-store' })).json();
+      const s = (j.servers || []).find((x) => x.name === name);
+      if (!s) { $('info').textContent = '节点不存在或已隐藏'; return; }
+      si = s.si;
+      $('nm').innerHTML = K.flag(s.location) + ' ' + K.esc(s.alias || s.name);
+      document.title = (s.alias || s.name) + ' - 节点详情';
+      const on = K.online(s);
+      const [mi, mo] = K.monthTraffic(s);
+      const items = [
+        ['状态', on ? '🟢 在线' : '🔴 离线'],
+        ['类型', s.type], ['位置', s.location],
+        ['系统', K.label(s.labels, 'os')], ['配置', K.label(s.labels, 'spec')],
+        ['CPU', (s.cpu || 0).toFixed(1) + '%'],
+        ['内存', K.bytes(s.memory_used * 1024, si) + ' / ' + K.bytes(s.memory_total * 1024, si)],
+        ['Swap', K.bytes(s.swap_used * 1024, si) + ' / ' + K.bytes(s.swap_total * 1024, si)],
+        ['硬盘', K.bytes(s.hdd_used * 1048576, si) + ' / ' + K.bytes(s.hdd_total * 1048576, si)],
+        ['负载', [s.load_1, s.load_5, s.load_15].map((x) => (x || 0).toFixed(2)).join(' / ')],
+        ['网速', '↓ ' + K.speed(s.network_rx, si) + '  ↑ ' + K.speed(s.network_tx, si)],
+        ['总流量', '↓ ' + K.bytes(s.network_in, si) + '  ↑ ' + K.bytes(s.network_out, si)],
+        ['本月流量', '↓ ' + K.bytes(mi, si) + '  ↑ ' + K.bytes(mo, si)],
+        ['在线时长', s.uptime],
+        ['TCP/UDP/进程', [s.tcp_count, s.udp_count, s.process_count].join(' / ')],
+        ['价格', s.price ? s.price + (s.billing ? ' / ' + s.billing : '') : ''],
+        ['到期', s.expire ? s.expire + ' ' + K.expireTag(s) : ''],
+        ['备注', s.public_remark],
+      ].filter((x) => x[1] !== '' && x[1] != null);
+      $('info').innerHTML = items.map((x) => '<div><span>' + x[0] + '</span>' +
+        (x[0] === '到期' ? x[1].replace(/^[^ <]+/, (m) => K.esc(m)) : K.esc(x[1])) + '</div>').join('');
+
+      const pr = s.ping_results || [];
+      $('pingPanel').style.display = pr.length ? '' : 'none';
+      $('pingRows').innerHTML = pr.map((p) => '<tr><td>' + K.esc(p.name) + '</td><td>' + K.esc(p.target) + '</td><td>' +
+        (p.latency < 0 ? '超时' : p.latency.toFixed(1) + ' ms') + '</td><td>' + (p.avg < 0 ? '-' : p.avg.toFixed(1) + ' ms') +
+        '</td><td>' + p.loss.toFixed(1) + '%</td></tr>').join('');
+    } catch (e) { /* ignore */ }
+  }
+
+  async function loadHistory() {
+    let h;
+    try {
+      const r = await fetch('/api/history/' + encodeURIComponent(name) + '?hours=' + hours, { cache: 'no-store' });
+      if (!r.ok) { $('foot').textContent = '历史数据不可用（服务端未开启 history 或节点已隐藏）'; return; }
+      h = await r.json();
+    } catch (e) { return; }
+    const base = { ts: h.ts, interval: h.interval };
+    const pctFmt = (v) => v.toFixed(0) + '%';
+    chart('c-cpu', Object.assign({}, base, { max: 100, fmt: pctFmt, series: [{ name: 'CPU', data: h.cpu }] }));
+    chart('c-mem', Object.assign({}, base, { max: 100, fmt: pctFmt, series: [
+      { name: '内存', data: h.mem }, { name: 'Swap', data: h.swap }, { name: '硬盘', data: h.hdd }] }));
+    chart('c-net', Object.assign({}, base, { fmt: (v) => K.speed(v, si), series: [
+      { name: '下载', data: h.rx }, { name: '上传', data: h.tx }] }));
+    chart('c-load', Object.assign({}, base, { fmt: (v) => v.toFixed(2), series: [{ name: 'Load1', data: h.load1 }] }));
+    chart('c-conn', Object.assign({}, base, { fmt: (v) => v.toFixed(0), series: [
+      { name: 'TCP', data: h.tcp }, { name: 'UDP', data: h.udp }, { name: '进程', data: h.process }] }));
+    chart('c-isp', Object.assign({}, base, { fmt: (v) => v.toFixed(0), series: Object.keys(h.isp || {}).map((k) => ({ name: k, data: h.isp[k].latency })) }));
+    const names = Object.keys(h.ping || {});
+    $('p-ping').style.display = names.length ? '' : 'none';
+    $('p-loss').style.display = names.length ? '' : 'none';
+    if (names.length) {
+      chart('c-ping', Object.assign({}, base, { fmt: (v) => v.toFixed(0), series: names.map((k) => ({ name: k, data: h.ping[k].latency })) }));
+      chart('c-loss', Object.assign({}, base, { max: 100, fmt: pctFmt, series: names.map((k) => ({ name: k, data: h.ping[k].loss })) }));
+    }
+    $('foot').textContent = '采样间隔 ' + h.interval + ' 秒 · 共 ' + h.ts.length + ' 个点';
+  }
+
+  loadNow(); loadHistory();
+  setInterval(loadNow, 3000);
+  setInterval(loadHistory, 60000);
+})();
+</script>
+</body>
+</html>

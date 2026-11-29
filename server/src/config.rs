@@ -64,11 +64,23 @@ pub struct Host {
     #[serde(default = "default_limit_type")]
     pub traffic_limit_type: String,
     // 备注：remark 私密（只进 config 与后台 API，永不进 stats.json）；
-    // public_remark 公开（进 stats.json，首页名字旁显示）
+    // public_remark 公开（进 stats.json，首页名字旁显示；show_remark=false 时不显示）
     #[serde(default = "Default::default")]
     pub remark: String,
     #[serde(default = "Default::default")]
     pub public_remark: String,
+    // 首页是否显示公开备注（默认显示）
+    #[serde(default = "default_as_true")]
+    pub show_remark: bool,
+    // [komari] 到期 / 价格 / 计费周期 / 隐藏
+    #[serde(default = "Default::default")]
+    pub expire: String,
+    #[serde(default = "Default::default")]
+    pub price: String,
+    #[serde(default = "Default::default")]
+    pub billing: String,
+    #[serde(default = "bool::default")]
+    pub hidden: bool,
 
     #[serde(skip_serializing, skip_deserializing)]
     pub last_network_in: u64,
@@ -103,6 +115,18 @@ pub struct HostGroup {
     pub weight: u64,
     #[serde(default = "Default::default")]
     pub labels: String,
+
+    // [komari]
+    #[serde(default = "Default::default")]
+    pub expire: String,
+    #[serde(default = "Default::default")]
+    pub price: String,
+    #[serde(default = "Default::default")]
+    pub billing: String,
+    #[serde(default = "Default::default")]
+    pub remark: String,
+    #[serde(default = "bool::default")]
+    pub hidden: bool,
 }
 
 impl HostGroup {
@@ -120,9 +144,100 @@ impl HostGroup {
             labels: self.labels.clone(),
             // 动态注册的节点自动带上注册组作为分组
             group: self.gid.clone(),
+            expire: self.expire.clone(),
+            price: self.price.clone(),
+            billing: self.billing.clone(),
+            // 分组备注是公开口径，进节点的 public_remark
+            public_remark: self.remark.clone(),
+            hidden: self.hidden,
             ..Default::default()
         }
     }
+}
+
+// [komari] 延迟监测任务, 通过一键安装脚本 /i 下发到客户端
+#[derive(Debug, Clone, Default, Deserialize, Serialize)]
+pub struct PingTask {
+    pub name: String,
+    // tcp: "host:port" ; icmp: "icmp:host"
+    pub target: String,
+}
+
+fn default_history_interval() -> u64 {
+    60
+}
+fn default_history_retention() -> u64 {
+    72
+}
+fn default_history_file() -> String {
+    "history.json".to_string()
+}
+
+// [komari] 历史负载 / 延迟记录
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct HistoryConfig {
+    #[serde(default = "default_as_true")]
+    pub enabled: bool,
+    // 采样间隔, 秒
+    #[serde(default = "default_history_interval")]
+    pub interval: u64,
+    // 保留时长, 小时
+    #[serde(default = "default_history_retention")]
+    pub retention_hours: u64,
+    #[serde(default = "default_history_file")]
+    pub file: String,
+}
+impl Default for HistoryConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            interval: default_history_interval(),
+            retention_hours: default_history_retention(),
+            file: default_history_file(),
+        }
+    }
+}
+
+fn default_expire_days() -> Vec<i64> {
+    vec![7, 3, 1, 0]
+}
+fn default_expire_hour() -> u32 {
+    10
+}
+fn default_expire_tpl() -> String {
+    "⏰ {{host.location}} {{host.alias}} {% if host.expire_days < 0 %}已过期 {{ -host.expire_days }} 天{% elif host.expire_days == 0 %}今天到期{% else %}还有 {{host.expire_days}} 天到期{% endif %}（{{host.expire}}{% if host.price %}，{{host.price}}{% endif %}{% if host.billing %}/{{host.billing}}{% endif %}）".to_string()
+}
+
+// [komari] 到期提醒
+#[derive(Debug, Clone, Deserialize, Serialize)]
+pub struct ExpireNotifyConfig {
+    #[serde(default = "bool::default")]
+    pub enabled: bool,
+    // 剩余天数命中列表时提醒; 已过期(负数)每天提醒, 直到 overdue_days
+    #[serde(default = "default_expire_days")]
+    pub days: Vec<i64>,
+    #[serde(default = "Default::default")]
+    pub overdue_days: i64,
+    // 每天几点(服务器本地时间)之后发送
+    #[serde(default = "default_expire_hour")]
+    pub hour: u32,
+    #[serde(default = "default_expire_tpl")]
+    pub tpl: String,
+}
+impl Default for ExpireNotifyConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            days: default_expire_days(),
+            overdue_days: 0,
+            hour: default_expire_hour(),
+            tpl: default_expire_tpl(),
+        }
+    }
+}
+
+fn default_web_theme() -> String {
+    "default".to_string()
 }
 
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
@@ -169,6 +284,23 @@ pub struct Config {
     pub ping_ct: String,
     #[serde(default = "default_ping_cu")]
     pub ping_cu: String,
+
+    // [komari] 新增
+    // 首页主题: default (原版) | komari (卡片式面板 /dash)
+    #[serde(default = "default_web_theme")]
+    pub web_theme: String,
+    #[serde(default = "Default::default")]
+    pub site_name: String,
+    #[serde(default = "Default::default")]
+    pub ping_tasks: Vec<PingTask>,
+    #[serde(default = "Default::default")]
+    pub history: HistoryConfig,
+    #[serde(default = "Default::default")]
+    pub expire_notify: ExpireNotifyConfig,
+    // 一键安装脚本的客户端下载地址(可选), 用于下发本改版客户端
+    // 变量 {arch} 会被替换为 x86_64 / aarch64
+    #[serde(default = "Default::default")]
+    pub client_download_url: String,
 
     // deploy
     #[serde(default = "Default::default")]
@@ -267,6 +399,9 @@ pub fn from_str(content: &str) -> Option<Config> {
         if host.alias.is_empty() {
             host.alias = host.name.clone();
         }
+        if host.expire.is_empty() {
+            host.expire = label_value(&host.labels, "ndd");
+        }
         if host.monthstart < 1 || host.monthstart > 31 {
             host.monthstart = 1;
         }
@@ -275,6 +410,9 @@ pub fn from_str(content: &str) -> Option<Config> {
     }
 
     for (idx, group) in o.hosts_group.iter_mut().enumerate() {
+        if group.expire.is_empty() {
+            group.expire = label_value(&group.labels, "ndd");
+        }
         group.pos = idx;
         group.weight = (10000 - (1 + idx) * 100) as u64;
         o.hosts_group_map.insert(group.gid.clone(), group.clone());
@@ -290,6 +428,16 @@ pub fn from_str(content: &str) -> Option<Config> {
         o.group_gc = 30;
     }
 
+    // [komari] 后台保存配置后自动重启时, 沿用之前随机生成的账号密码
+    if o.admin_user.as_ref().is_none_or(String::is_empty) {
+        o.admin_user = env::var(crate::admin::RT_ADMIN_USER).ok().filter(|v| !v.is_empty());
+    }
+    if o.admin_pass.as_ref().is_none_or(String::is_empty) {
+        o.admin_pass = env::var(crate::admin::RT_ADMIN_PASS).ok().filter(|v| !v.is_empty());
+    }
+    if o.jwt_secret.as_ref().is_none_or(String::is_empty) {
+        o.jwt_secret = env::var(crate::admin::RT_JWT_SECRET).ok().filter(|v| !v.is_empty());
+    }
     if o.admin_user.is_none() || o.admin_user.as_ref()?.is_empty() {
         o.admin_user = Some("admin".to_string());
     }
@@ -304,6 +452,30 @@ pub fn from_str(content: &str) -> Option<Config> {
     eprintln!("✨ admin_pass: {}", o.admin_pass.as_ref()?);
 
     Some(o)
+}
+
+// labels = "os=centos;ndd=2022/11/25;" => label_value(labels, "ndd") = "2022/11/25"
+pub fn label_value(labels: &str, key: &str) -> String {
+    for kv in labels.split(';') {
+        if let Some((k, v)) = kv.split_once('=') {
+            if k.trim() == key {
+                return v.trim().to_string();
+            }
+        }
+    }
+    String::new()
+}
+
+// [komari] 计算距离到期的天数, 支持 2025-01-31 / 2025/01/31 / 2025.01.31
+pub fn expire_days(expire: &str) -> Option<i64> {
+    let s = expire.trim();
+    if s.is_empty() {
+        return None;
+    }
+    let norm = s.replace(['/', '.'], "-");
+    let date = chrono::NaiveDate::parse_from_str(&norm, "%Y-%m-%d").ok()?;
+    let today = chrono::Local::now().date_naive();
+    Some((date - today).num_days())
 }
 
 pub fn from_env() -> Option<Config> {
