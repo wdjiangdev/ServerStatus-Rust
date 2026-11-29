@@ -25,4 +25,5 @@ tmp
 sync.sh
 .server_status_sys_id
 venv
-tlsweb/static/js/main.32884401.js.orig
+tls
+web/static/js/main.32884401.js.orig
