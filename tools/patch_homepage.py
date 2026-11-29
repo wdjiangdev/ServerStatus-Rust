@@ -113,6 +113,18 @@ PATCHES = [
     ("function uw(e,t,n){", PE_CELL_DEF + "function uw(e,t,n){"),
     (HDD_TH_XL_TH, HDD_TH_XL_TH_NEW),
     (HDD_TD_XL_TD, HDD_TD_XL_TD_NEW),
+    # 8. 手机最右侧延迟列：上游用 hidden … xl:table-cell 只在 ≥1280px 显示，
+    # 用户手机上看不到（2026-11-29 19:41 截图反馈）。去掉 hidden 与 xl 限制，
+    # td/th 本身默认就是 table-cell，全宽度可见，手机横滑到最右就能看到丢包条。
+    # 注意：补丁 #7 刚把这两处重插了一遍，所以锚点是补丁 #7 之后的样子，必须排在 #7 后面。
+    ("hidden w-44 pr-5 pl-3 xl:table-cell", "w-44 pr-5 pl-3"),
+    ("hidden w-44 pr-2 pl-2 xl:table-cell", "w-44 pr-2 pl-2"),
+    # 9. 首页展开行末尾加「历史曲线 →」入口，跳 /node?name=主机名（节点详情页，
+    # 有三网延迟/丢包历史曲线）。锚点是展开行 fw(e) 里 ndd 那段的结尾。
+    (
+        't.has("ndd")&&(0,Be.jsxs)(Be.Fragment,{children:[(0,Be.jsx)("div",{children:(0,Be.jsx)(Zb,{className:"h-5 w-5 "})}),(0,Be.jsx)("div",{children:t.get("ndd")})]})]})}',
+        't.has("ndd")&&(0,Be.jsxs)(Be.Fragment,{children:[(0,Be.jsx)("div",{children:(0,Be.jsx)(Zb,{className:"h-5 w-5 "})}),(0,Be.jsx)("div",{children:t.get("ndd")})]}),(0,Be.jsx)("a",{href:"/node?name="+encodeURIComponent(e.name),style:{fontSize:"12px",color:"#2563eb"},children:"\\\\u5386\\\\u53f2\\\\u66f2\\\\u7ebf \\\\u2192"})]})}',
+    ),
 ]
 
 for old, new in PATCHES:

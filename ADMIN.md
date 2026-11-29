@@ -487,3 +487,22 @@ bundle 文件名没变（main.32884401.js），手机直接用了缓存的旧文
 - 构建：服务端 release `82e5a860da2923bc72bf2055f23ea93855b387fa51057c9d1978dd5115eb1396`；客户端未动（版本字段是服务端取现成上报）。
 - 部署与验证（2026-11-29 19:40）：服务端 release `82e5a860da2923bc72bf2055f23ea93855b387fa51057c9d1978dd5115eb1396`，备份 `/opt/ssr-trial/stat_server.bak-20261129-1940`；客户端未动。验证：hosts API 5 台版本全是 1.8.2、IP/v6 全对；`/api/admin/install?name=jpsbank&interval=5&vnstat=1&ping=0&tupd=0&iface=eth0&type=kvm&loc=jp` 的 init_url 含全部选项；5/5 在线；/admin 含 h-search/+ Add/安装对话框/installDlg 标记。预览截图（本地桩数据）：节点列表与安装对话框均正常渲染。
 - 事故：提交 e729c2b 时 `git add -A` 把 `web/static/js/main.32884401.js.orig` 也带进去了；已用 `git rm --cached` 撤出、.gitignore 补了该文件、另在 `~/workspace/ssr-fork/main.32884401.js.orig` 留了备份（提交 3e283dd）。教训：`.orig` 只放本地，提交前先 `git status` 看一眼。
+
+## 首页入口 + /node 三网丢包 + 手机最右侧延迟列（2026-11-29 晚）
+
+用户 2026-11-29 19:41 选了「入口和丢包图都加上」，同时截图说手机上还是看不到最右侧的延迟。
+
+### 入口（补丁 #9，tools/patch_homepage.py）
+- 首页展开行（fw(e)，点开行后那块）末尾加「历史曲线 →」链接，跳 `/node?name=主机名`（节点详情页）。
+
+### /node 三网丢包 + 三网实时（web/komari/node.html）
+- 新增「三网丢包 (%)」曲线图：数据是 history 已在记的 `isp[].loss`（与延迟同源，每分钟一采），上限 100%。
+- 新增「三网实时」表（对标 Komari 截图的每路 当前/丢包/波动）：当前 ms 与丢包取实时 stats（每 3 秒刷新），平均与波动（标准差）取当前时间范围内的历史曲线；无自定义任务时也显示（Komari 的实时表只列自定义任务，三网这里单独一表）。
+- 时间档仍是 1 小时/6 小时/24 小时/3 天（history 只留 72 小时，31 天那档没有）。
+
+### 手机最右侧延迟列（补丁 #8）
+- 上游最右侧「联通 | 电信 | 移动」列用 `hidden … xl:table-cell`，只在 ≥1280px 显示——手机上横滑也出不来。补丁去掉 hidden 与 xl 限制，td/th 本身默认就是 table-cell，全宽度可见；手机横滑到最右就能看到丢包条。价格/到期列仍是 lg+（用户只说了延迟那列，不动）。
+
+### 部署记录（2026-11-29 晚）
+- 构建：服务端 release `[待填]`；?v=12 → ?v=13（bundle 有改动）。
+- 部署与验证：[待填]

@@ -27,6 +27,9 @@
   <section class="panel" id="pingPanel" style="display:none"><h3>延迟监测（实时）</h3>
     <table class="pingtbl"><thead><tr><th>任务</th><th>目标</th><th>当前</th><th>平均</th><th>丢包</th></tr></thead><tbody id="pingRows"></tbody></table>
   </section>
+  <section class="panel" id="ispPanel" style="display:none"><h3>三网实时</h3>
+    <table class="pingtbl"><thead><tr><th>网络</th><th>当前</th><th>平均</th><th>丢包</th><th>波动</th></tr></thead><tbody id="ispRows"></tbody></table>
+  </section>
 
   <section class="charts">
     <div class="panel"><h3>CPU (%)</h3><div id="c-cpu"></div></div>
@@ -35,6 +38,7 @@
     <div class="panel"><h3>负载 (1 分钟)</h3><div id="c-load"></div></div>
     <div class="panel"><h3>连接 / 进程数</h3><div id="c-conn"></div></div>
     <div class="panel"><h3>三网延迟 (ms)</h3><div id="c-isp"></div></div>
+    <div class="panel"><h3>三网丢包 (%)</h3><div id="c-isploss"></div></div>
     <div class="panel" id="p-ping" style="display:none"><h3>自定义延迟 (ms)</h3><div id="c-ping"></div></div>
     <div class="panel" id="p-loss" style="display:none"><h3>自定义丢包 (%)</h3><div id="c-loss"></div></div>
   </section>
@@ -46,6 +50,7 @@
   const name = new URLSearchParams(location.search).get('name') || '';
   let hours = Number(localStorage.getItem('ssr-hours') || 24);
   let si = false;
+  let liveS = null, lastH = null; // 实时 stats / 最近一次 history（供三网实时表用）
   const charts = {};
 
   document.querySelectorAll('#ranges button[data-h]').forEach((b) => {
@@ -62,11 +67,28 @@
     if (charts[id]) charts[id].setData(opts); else charts[id] = new LineChart($(id), opts);
   }
 
+  function avgStd(a){ const v=a.filter((x)=>x!=null&&!isNaN(x)); if(!v.length) return [null,null]; const m=v.reduce((x,y)=>x+y,0)/v.length; return [m, Math.sqrt(v.reduce((x,y)=>x+(y-m)*(y-m),0)/v.length)]; }
+  // 三网实时表（对标 Komari 截图：当前 ms / 丢包% / 波动）：当前与丢包取实时 stats，
+  // 平均与波动取当前时间范围内的历史曲线；实时 stats 每 3 秒刷新、历史每 60 秒刷新。
+  function renderIsp(){
+    if(!lastH || !lastH.isp) return;
+    const rows=[['联通','time_10010','ping_10010'],['电信','time_189','ping_189'],['移动','time_10086','ping_10086']].map(([nm,tk,lk])=>{
+      const s=lastH.isp[nm]||{latency:[],loss:[]};
+      const cur=liveS&&liveS[tk]!=null?liveS[tk]:(s.latency.length?s.latency[s.latency.length-1]:null);
+      const loss=liveS&&liveS[lk]!=null?liveS[lk]:(s.loss.length?s.loss[s.loss.length-1]:null);
+      const [avg,vol]=avgStd(s.latency);
+      return '<tr><td>'+nm+'</td><td>'+(cur==null?'-':cur.toFixed(0)+' ms')+'</td><td>'+(avg==null?'-':avg.toFixed(0)+' ms')+'</td><td>'+(loss==null?'-':loss.toFixed(1)+'%')+'</td><td>'+(vol==null?'-':'±'+vol.toFixed(1)+' ms')+'</td></tr>';
+    });
+    $('ispRows').innerHTML=rows.join('');
+    $('ispPanel').style.display='';
+  }
+
   async function loadNow() {
     try {
       const j = await (await fetch('/json/stats.json', { cache: 'no-store' })).json();
       const s = (j.servers || []).find((x) => x.name === name);
       if (!s) { $('info').textContent = '节点不存在或已隐藏'; return; }
+      liveS = s;
       si = s.si;
       $('nm').innerHTML = K.flag(s.location) + ' ' + K.esc(s.alias || s.name);
       document.title = (s.alias || s.name) + ' - 节点详情';
@@ -98,6 +120,7 @@
       $('pingRows').innerHTML = pr.map((p) => '<tr><td>' + K.esc(p.name) + '</td><td>' + K.esc(p.target) + '</td><td>' +
         (p.latency < 0 ? '超时' : p.latency.toFixed(1) + ' ms') + '</td><td>' + (p.avg < 0 ? '-' : p.avg.toFixed(1) + ' ms') +
         '</td><td>' + p.loss.toFixed(1) + '%</td></tr>').join('');
+      renderIsp();
     } catch (e) { /* ignore */ }
   }
 
@@ -119,6 +142,9 @@
     chart('c-conn', Object.assign({}, base, { fmt: (v) => v.toFixed(0), series: [
       { name: 'TCP', data: h.tcp }, { name: 'UDP', data: h.udp }, { name: '进程', data: h.process }] }));
     chart('c-isp', Object.assign({}, base, { fmt: (v) => v.toFixed(0), series: Object.keys(h.isp || {}).map((k) => ({ name: k, data: h.isp[k].latency })) }));
+    lastH = h;
+    chart('c-isploss', Object.assign({}, base, { max: 100, fmt: pctFmt, series: Object.keys(h.isp || {}).map((k) => ({ name: k, data: h.isp[k].loss })) }));
+    renderIsp();
     const names = Object.keys(h.ping || {});
     $('p-ping').style.display = names.length ? '' : 'none';
     $('p-loss').style.display = names.length ? '' : 'none';
