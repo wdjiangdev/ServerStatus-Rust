@@ -2497,6 +2497,7 @@ dependencies = [
  "reqwest",
  "rhai",
  "rust-embed",
+ "rustls",
  "rustls-pki-types",
  "serde",
  "serde_json",

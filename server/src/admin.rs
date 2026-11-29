@@ -538,6 +538,98 @@ pub async fn update_ping_targets(
     }
 }
 
+// ---------------------------------------------------------------- TLS (HTTPS)
+
+// GET /api/admin/tls — HTTPS listener settings (browsers only; clients keep HTTP).
+pub async fn get_tls(_claims: Claims) -> Json<Value> {
+    let cfg = crate::config_snapshot();
+    Json(json!({
+        "code": 0,
+        "tls": {
+            "https_addr": cfg.https_addr,
+            "tls_cert": cfg.tls_cert,
+            "tls_key": cfg.tls_key,
+        }
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TlsInput {
+    https_addr: Option<String>,
+    tls_cert: Option<String>,
+    tls_key: Option<String>,
+}
+
+// PUT /api/admin/tls — validate (address parses; cert/key load) then save.
+// The HTTPS listener only (re)starts with the server, so the response
+// always notes a restart is needed when anything changed.
+pub async fn update_tls(_claims: Claims, Json(input): Json<TlsInput>) -> Response {
+    let cur = crate::config_snapshot();
+    let https_addr = input
+        .https_addr
+        .map(|v| v.trim().to_string())
+        .unwrap_or(cur.https_addr.clone());
+    let tls_cert = input
+        .tls_cert
+        .map(|v| v.trim().to_string())
+        .unwrap_or(cur.tls_cert.clone());
+    let tls_key = input
+        .tls_key
+        .map(|v| v.trim().to_string())
+        .unwrap_or(cur.tls_key.clone());
+
+    if !https_addr.is_empty() {
+        if https_addr.parse::<std::net::SocketAddr>().is_err() {
+            return err(
+                StatusCode::BAD_REQUEST,
+                "https_addr must be an address like 0.0.0.0:8443 (empty disables HTTPS)",
+            );
+        }
+        if tls_cert.is_empty() || tls_key.is_empty() {
+            return err(
+                StatusCode::BAD_REQUEST,
+                "tls_cert and tls_key are required when HTTPS is enabled",
+            );
+        }
+        if let Err(e) = crate::tls::load_tls_config(&tls_cert, &tls_key) {
+            return err(StatusCode::BAD_REQUEST, &format!("证书加载失败: {e:#}"));
+        }
+    }
+
+    let changed = https_addr != cur.https_addr || tls_cert != cur.tls_cert || tls_key != cur.tls_key;
+    match apply_config(|cfg| {
+        cfg.https_addr = https_addr.clone();
+        cfg.tls_cert = tls_cert.clone();
+        cfg.tls_key = tls_key.clone();
+        Ok(())
+    }) {
+        Ok(cfg) => {
+            let mut msg = if https_addr.is_empty() {
+                "HTTPS 已关闭".to_string()
+            } else {
+                format!("HTTPS 将监听 {https_addr}")
+            };
+            if changed {
+                msg.push_str("；需点「重启服务端」生效（HTTP 8080 不受影响）");
+            }
+            (
+                StatusCode::OK,
+                Json(json!({
+                    "code": 0,
+                    "message": msg,
+                    "tls": {
+                        "https_addr": cfg.https_addr,
+                        "tls_cert": cfg.tls_cert,
+                        "tls_key": cfg.tls_key,
+                    }
+                })),
+            )
+                .into_response()
+        }
+        Err(e) => err(StatusCode::BAD_REQUEST, &e),
+    }
+}
+
 // ---------------------------------------------------------------- install
 
 /// GET /api/admin/install?name=h1&proto=http&cm=1.2.3.4:80&ct=...&cu=...
@@ -798,7 +890,10 @@ pub async fn save_raw(_claims: Claims, Json(req): Json<RawReq>) -> Response {
     let cur = crate::config_snapshot();
     let need_restart = next.http_addr != cur.http_addr
         || next.grpc_addr != cur.grpc_addr
-        || next.tls_dir != cur.tls_dir;
+        || next.tls_dir != cur.tls_dir
+        || next.https_addr != cur.https_addr
+        || next.tls_cert != cur.tls_cert
+        || next.tls_key != cur.tls_key;
     match write_config(path, &req.content) {
         Ok(bak) => {
             push_config(next);

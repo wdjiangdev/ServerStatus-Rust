@@ -35,6 +35,7 @@ mod jwt;
 mod notifier;
 mod payload;
 mod stats;
+mod tls;
 
 static G_CONFIG: OnceCell<Arc<RwLock<crate::config::Config>>> = OnceCell::new();
 static G_CONFIG_PATH: OnceCell<String> = OnceCell::new();
@@ -126,6 +127,7 @@ fn create_app_router() -> Router {
             "/api/admin/ping-targets",
             get(admin::get_ping_targets).put(admin::update_ping_targets),
         )
+        .route("/api/admin/tls", get(admin::get_tls).put(admin::update_tls))
         .route("/api/admin/install", get(admin::install_cmd))
         .route("/api/admin/{path}", get(http::admin_api))
         .route("/detail", get(http::get_detail))
@@ -264,6 +266,31 @@ async fn main() -> Result<(), anyhow::Error> {
 
     let grpc_cfg: &'static crate::config::Config = leaked;
     tokio::spawn(async move { grpc::serv_grpc(grpc_cfg).await });
+
+    // HTTPS listener (optional, browsers only): same router on a separate
+    // port; cert/key come from config. A bad cert only disables HTTPS —
+    // the plain-HTTP service (clients) keeps running.
+    if !snap.https_addr.is_empty() {
+        match crate::tls::load_tls_config(&snap.tls_cert, &snap.tls_key) {
+            Ok(tls_cfg) => match crate::tls::TlsListener::bind(&snap.https_addr, tls_cfg).await
+            {
+                Ok(tls_listener) => {
+                    let tls_addr = snap.https_addr.clone();
+                    eprintln!("🚀 listening on https://{tls_addr}");
+                    tokio::spawn(async move {
+                        if let Err(e) = axum::serve(tls_listener, create_app_router()).await {
+                            error!("HTTPS server exited: {e:?}");
+                        }
+                    });
+                }
+                Err(e) => error!("can't bind HTTPS listener: {e:?}; HTTPS disabled"),
+            },
+            Err(e) => error!(
+                "can't load TLS cert/key ({} / {}): {e:?}; HTTPS disabled",
+                snap.tls_cert, snap.tls_key
+            ),
+        }
+    }
 
     let http_addr = snap.http_addr.clone();
     eprintln!("🚀 listening on http://{http_addr}");

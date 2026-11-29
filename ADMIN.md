@@ -294,3 +294,32 @@ coding.net 分支；后来一次 PUT 节点触发整文件重写，才把这行�
 二进制 sha256 d1f61a57…，旧版备份 stat_server.bak-20261129-1640），客户端
 不用动。验证：`/api/admin/hosts` 5 台 IP 全对（与已知公网 IP 一致），
 `/detail` 0 个 `xx.xx.xx.xx` 占位，公开 stats.json 不含 ip 键。
+
+## HTTPS 监听与后台证书设置（2026-11-29，用户：后台可以设置证书地址，用我自签的证书）
+
+背景：服务端之前只有 HTTP（8080），浏览器自动把 http 升成 https 后打不开
+（2026-11-28 用户遇到过）。上游只有 gRPC 有 TLS（tls_dir + grpc_tls），
+HTTP 没有。
+
+实现（服务端，`server/src/tls.rs` 新文件 + config/main/admin）：
+- 新配置三项（老 config.toml 能直接加载，都为空 = 不开 HTTPS）：
+  `https_addr`（如 0.0.0.0:8443）、`tls_cert`（PEM 证书链文件）、
+  `tls_key`（PEM 私钥文件）。HTTP 监听（http_addr）不受影响，客户端
+  继续走 HTTP 上报，不用重装。
+- 启动时若 `https_addr` 非空：`load_tls_config()` 读 PEM（证书链用
+  `CertificateDer::pem_slice_iter`，私钥用 `PrivateKeyDer::from_pem_slice`，
+  支持 PKCS8/SEC1/RSA），`rustls::crypto::aws_lc_rs` 做 provider，TLS 1.3/1.2；
+  `TlsListener` 实现 axum 0.8 的 `Listener` trait（TcpListener +
+  tokio-rustls TlsAcceptor，握手失败只记日志、继续等下一个连接），同一套
+  Router 再挂一个 HTTPS 监听。证书加载或绑定失败只记 error、HTTPS 不开，
+  HTTP 照常跑，不会把服务搞挂。
+- 后台新接口 `GET/PUT /api/admin/tls`（JWT）：PUT 先校验——地址能解析成
+  SocketAddr、证书+私钥文件能加载通过——再保存；改了任何一项都提示需重启。
+  `save_raw` 的需重启判定也加了这三项。
+- 后台侧边栏新区「HTTPS 证书」：监听地址 / 证书文件 / 私钥文件 + 保存 +
+  重启服务端按钮；保存反馈走行内状态行。
+
+部署（待做）：试跑机用 `/root/cert.crt` + `/root/private.key`（注意：实查是
+Let's Encrypt 签发的 jpsbank.6668800.xyz 证书，有效期至 2027-01-31，不是
+自签——浏览器不会报不安全；用户说的“自签”应是指这份他自己管的证书），
+`https_addr = 0.0.0.0:8443`；验证后补记录。

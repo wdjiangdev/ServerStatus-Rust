@@ -254,6 +254,15 @@ pub struct Config {
     pub grpc_tls: u32,
     #[serde(default = "default_tls_dir")]
     pub tls_dir: String,
+    // HTTPS（浏览器用）：https_addr 为空 = 不开；证书/私钥是 PEM 文件路径，
+    // 后台可改，改完需重启服务端才生效。HTTP 监听（http_addr）不受影响，
+    // 客户端继续走 HTTP 上报。
+    #[serde(default = "Default::default")]
+    pub https_addr: String,
+    #[serde(default = "Default::default")]
+    pub tls_cert: String,
+    #[serde(default = "Default::default")]
+    pub tls_key: String,
     // admin user & pass
     pub admin_user: Option<String>,
     pub admin_pass: Option<String>,
