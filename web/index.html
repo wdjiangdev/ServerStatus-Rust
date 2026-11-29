@@ -13,41 +13,149 @@
     <link rel="apple-touch-icon" href="/logo192.svg" />
     <link rel="manifest" href="/manifest.json" />
     <title>ServerStatus-Rust</title>
-    <script defer="defer" src="/static/js/main.32884401.js?v=10"></script>
+    <script defer="defer" src="/static/js/main.32884401.js?v=11"></script>
     <link href="/static/css/main.479df68b.css" rel="stylesheet">
+    <style>
+      /* Mochi 风格首页 chrome（fork 自写，见 ADMIN.md）：顶栏、统计卡片、网速图、搜索、分组、总数。
+         节点表格本身是上游 bundle 渲染的，不动。bundle 自带的深色顶栏（#header，含暗色
+         切换）隐藏，页面强制浅色，避免双顶栏和深浅混搭；#body 的负上边距一并清掉。 */
+      body{background:#f8fafc;margin:0;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#111827;}
+      #app>#header{display:none!important;}
+      #app>#body{margin-top:0!important;}
+      .ssr-wrap{max-width:80rem;margin:0 auto;padding:0 16px;}
+      .ssr-head{display:flex;align-items:baseline;gap:10px;padding:20px 0 4px;flex-wrap:wrap;}
+      .ssr-head h1{font-size:28px;font-weight:800;margin:0;letter-spacing:.5px;}
+      .ssr-head .sub{color:#4f46e5;font-weight:700;font-size:16px;}
+      .ssr-head .sp{flex:1;}
+      .ssr-head a.gh{color:#374151;text-decoration:none;font-size:13px;border:1px solid #d1d5db;border-radius:8px;padding:6px 10px;background:#fff;}
+      .ssr-head button.login{background:#4f46e5;color:#fff;border:none;border-radius:8px;padding:7px 16px;font-size:14px;cursor:pointer;}
+      .ssr-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:14px 0;}
+      .ssr-card{background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:14px 16px;}
+      .ssr-card .lb{font-size:13px;color:#6b7280;}
+      .ssr-card .vl{font-size:20px;font-weight:700;margin-top:6px;}
+      .ssr-card .vl small{font-size:13px;color:#6b7280;font-weight:400;}
+      .ssr-card .sub2{font-size:13px;color:#6b7280;margin-top:2px;}
+      .ssr-bar{height:6px;background:#e5e7eb;border-radius:999px;margin-top:8px;overflow:hidden;}
+      .ssr-bar i{display:block;height:100%;background:#22c55e;border-radius:999px;}
+      .ssr-chart-card{background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:14px 16px;margin:0 0 14px;}
+      .ssr-chart-card .lb{font-size:13px;color:#6b7280;}
+      .ssr-chart-card canvas{width:100%;height:120px;display:block;margin-top:8px;}
+      .ssr-speed{font-size:13px;margin-top:6px;}
+      .ssr-speed .up{color:#16a34a;} .ssr-speed .dn{color:#dc2626;}
+      .ssr-searchrow{display:flex;gap:10px;align-items:center;margin:0 0 12px;}
+      .ssr-searchrow input{flex:1;max-width:520px;padding:9px 12px;border:1px solid #d1d5db;border-radius:8px;font-size:14px;background:#fff;box-sizing:border-box;}
+      .ssr-grouprow{display:flex;align-items:center;gap:10px;margin:0 0 8px;flex-wrap:wrap;}
+      .ssr-grouprow .gl{font-size:14px;color:#374151;}
+      .ssr-totals{font-size:13px;color:#6b7280;margin:0 0 4px;}
+      #ssr-group-seg{display:inline-flex;flex-wrap:wrap;gap:2px;background:#e5e7eb;border-radius:999px;padding:3px;}
+      #ssr-group-seg button{padding:4px 14px;border-radius:999px;border:none;background:transparent;color:#374151;cursor:pointer;font-size:13px;}
+      #ssr-group-seg button.on{font-weight:700;background:#fff;color:#111827;box-shadow:0 1px 2px rgba(0,0,0,.12);}
+    </style>
 </head>
 
 <body>
     <noscript>You need to enable JavaScript to run this app.</noscript>
+    <div class="ssr-wrap" id="ssr-chrome">
+      <div class="ssr-head">
+        <h1>SERVER MONITORING</h1><span class="sub">ServerStatus-Rust</span>
+        <span class="sp"></span>
+        <a class="gh" href="https://github.com/wdjiangdev/ServerStatus-Rust" target="_blank" rel="noopener">GitHub</a>
+        <button class="login" id="ssr-admin-entry" type="button">登录</button>
+      </div>
+      <div class="ssr-cards" id="ssr-cards">
+        <div class="ssr-card"><div class="lb">Current Time</div><div class="vl" id="ssr-time">--:--:--</div></div>
+        <div class="ssr-card"><div class="lb">Current Online</div><div class="vl"><span id="ssr-online">--/--</span> <small id="ssr-online-pct"></small></div><div class="ssr-bar"><i id="ssr-online-bar" style="width:0%"></i></div></div>
+        <div class="ssr-card"><div class="lb">Region</div><div class="vl" id="ssr-region">--</div></div>
+        <div class="ssr-card"><div class="lb">Assets</div><div class="vl" id="ssr-assets">--</div><div class="sub2" id="ssr-assets2"></div></div>
+        <div class="ssr-card"><div class="lb">Traffic Overview</div><div class="vl" style="font-size:16px"><span id="ssr-tup">--</span><br><span id="ssr-tdn">--</span></div></div>
+      </div>
+      <div class="ssr-chart-card">
+        <div class="lb">Network Speed</div>
+        <canvas id="ssr-chart"></canvas>
+        <div class="ssr-speed"><span class="up" id="ssr-sp-up">↑ --</span> &nbsp; <span class="dn" id="ssr-sp-dn">↓ --</span></div>
+      </div>
+      <div class="ssr-searchrow">
+        <input id="ssr-search" type="search" placeholder="Search nodes by name, region, OS..." autocomplete="off">
+      </div>
+      <div class="ssr-grouprow"><span class="gl">Group</span><div id="ssr-group-seg"></div></div>
+      <div class="ssr-totals" id="ssr-totals"></div>
+    </div>
     <div id="root"></div>
     <script>
-    // 分组页签（fork 补丁，见 ADMIN.md）：读 stats.json 取分组列表，点页签改
-    // window.__ssrGroup，main.*.js 的表格按它过滤；React 每秒轮询重渲染即生效。
-    // 样式是分段控制器（浅色胶囊组），登录按钮由后面的登录脚本挂进同一行右侧。
-    (function(){var box=document.createElement('div');box.id='ssr-group-tabs';
-    box.style.cssText='max-width:80rem;margin:10px auto 0;padding:0 8px;display:flex;align-items:center;justify-content:space-between;gap:8px;';
-    var seg=document.createElement('div');seg.id='ssr-group-seg';
-    seg.style.cssText='display:inline-flex;flex-wrap:wrap;gap:2px;background:#e5e7eb;border-radius:999px;padding:3px;';
-    box.appendChild(seg);
-    document.body.insertBefore(box,document.getElementById('root'));
-    var cur='';window.__ssrGroup='';
-    function render(gs){seg.innerHTML='';var tabs=[{k:'',t:'全部'}].concat(gs.map(function(g){return{k:g,t:g}}));
-    tabs.forEach(function(x){var b=document.createElement('button');b.textContent=x.t;
-    b.style.cssText='padding:4px 14px;border-radius:999px;border:none;background:transparent;color:#374151;cursor:pointer;font-size:13px;'+(x.k===cur?'font-weight:700;background:#fff;color:#111827;box-shadow:0 1px 2px rgba(0,0,0,.12);':'');
-    b.onclick=function(){cur=x.k;window.__ssrGroup=x.k;render(gs)};seg.appendChild(b)});}
-    async function load(){try{var j=await(await fetch('json/stats.json')).json();
-    var gs=[...new Set((j.servers||[]).map(function(s){return s.group||''}).filter(Boolean))].sort();
-    render(gs);}catch(e){}}load();setInterval(load,30000);})();
+    // 首页 chrome（Mochi 风格，fork 自写）：强制浅色（bundle 的 Chakra 默认深色，顶栏已隐藏），
+    // 每 2 秒读 stats.json 更新卡片/网速图/分组/总数；搜索写 window.__ssrSearch，表格
+    // 按补丁 #5 过滤；React 自身每秒轮询重渲染，过滤 1 秒内生效。
+    (function(){
+    try{localStorage.setItem('chakra-ui-color-mode','light');}catch(e){}
+    window.__ssrGroup='';window.__ssrSearch='';
+    var $=function(id){return document.getElementById(id)};
+    function fmtB(n){if(n>=1099511627776)return (n/1099511627776).toFixed(2)+' TB';if(n>=1073741824)return (n/1073741824).toFixed(2)+' GB';if(n>=1048576)return (n/1048576).toFixed(2)+' MB';if(n>=1024)return (n/1024).toFixed(2)+' KB';return n+' B';}
+    function fmtS(n){return fmtB(n)+'/s';}
+    function specOf(l){var m=/spec=(\d+)C\/(\d+)G\/(\d+)G/.exec(l||'');return m?{cpu:+m[1],mem:+m[2],disk:+m[3]}:null;}
+    var pts=[]; // {up,dn} 最近 90 个采样点（2 秒一个，约 3 分钟）
+    function draw(){
+      var cv=$('ssr-chart');if(!cv)return;
+      var dpr=window.devicePixelRatio||1,w=cv.clientWidth||600,h=120;
+      if(cv.width!==w*dpr){cv.width=w*dpr;cv.height=h*dpr;}
+      var c=cv.getContext('2d');c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);
+      if(pts.length<2)return;
+      var max=1;pts.forEach(function(p){if(p.up>max)max=p.up;if(p.dn>max)max=p.dn;});max*=1.1;
+      function line(key,color,fill){c.beginPath();pts.forEach(function(p,i){var x=i/(pts.length-1)*w,y=h-(p[key]/max)*h;i?c.lineTo(x,y):c.moveTo(x,y);});c.strokeStyle=color;c.lineWidth=1.5;c.stroke();c.lineTo(w,h);c.lineTo(0,h);c.closePath();c.fillStyle=fill;c.fill();}
+      line('dn','#ef4444','rgba(239,68,68,.08)');
+      line('up','#22c55e','rgba(34,197,94,.08)');
+    }
+    var curGroup='',lastGroups='';
+    function renderTabs(gs){
+      var key=gs.join('|');if(key===lastGroups)return;lastGroups=key;
+      var seg=$('ssr-group-seg');seg.innerHTML='';
+      [{k:'',t:'All'}].concat(gs.map(function(g){return{k:g,t:g}})).forEach(function(x){
+        var b=document.createElement('button');b.textContent=x.t;
+        if(x.k===curGroup)b.className='on';
+        b.onclick=function(){curGroup=x.k;window.__ssrGroup=x.k;renderTabs(gs);};
+        seg.appendChild(b);
+      });
+    }
+    function tick(){
+      fetch('json/stats.json').then(function(r){return r.json()}).then(function(j){
+        var ss=j.servers||[];
+        var on=ss.filter(function(s){return s.online4||s.online6});
+        $('ssr-online').textContent=on.length+'/'+ss.length;
+        var pct=ss.length?Math.round(100*on.length/ss.length):0;
+        $('ssr-online-pct').textContent=pct+'%';
+        $('ssr-online-bar').style.width=pct+'%';
+        var regions={};ss.forEach(function(s){if(s.location)regions[s.location]=1;});
+        $('ssr-region').textContent=Object.keys(regions).length;
+        var cpu=0,ramKB=0,diskMB=0,upB=0,dnB=0,upS=0,dnS=0;
+        ss.forEach(function(s){
+          var sp=specOf(s.labels||'');if(sp){cpu+=sp.cpu;}
+          ramKB+=s.memory_total||0;diskMB+=s.hdd_total||0;
+          upB+=s.network_out||0;dnB+=s.network_in||0;
+        });
+        on.forEach(function(s){upS+=s.network_tx||0;dnS+=s.network_rx||0;});
+        $('ssr-assets').textContent='CPU '+cpu;
+        $('ssr-assets2').textContent='RAM '+(ramKB/1048576).toFixed(2)+' GB · SSD '+(diskMB>=1048576?(diskMB/1048576).toFixed(2)+' TB':(diskMB/1024).toFixed(1)+' GB');
+        $('ssr-tup').textContent='↑ '+fmtB(upB);
+        $('ssr-tdn').textContent='↓ '+fmtB(dnB);
+        $('ssr-sp-up').textContent='↑ '+fmtS(upS);
+        $('ssr-sp-dn').textContent='↓ '+fmtS(dnS);
+        $('ssr-totals').textContent=ss.length+' servers total, '+on.length+' online';
+        var gs=[...new Set(ss.map(function(s){return s.group||''}).filter(Boolean))].sort();
+        renderTabs(gs);
+        pts.push({up:upS,dn:dnS});if(pts.length>90)pts.shift();
+        draw();
+      }).catch(function(){});
+    }
+    function clock(){var el=$('ssr-time');if(el)el.textContent=new Date().toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',second:'2-digit'});}
+    $('ssr-search').addEventListener('input',function(e){window.__ssrSearch=e.target.value.trim();});
+    clock();setInterval(clock,1000);tick();setInterval(tick,2000);
+    window.addEventListener('resize',draw);
+    })();
     </script>
     <script>
-    // 后台登录入口（Komari 式，见 ADMIN.md）：右上角按钮，未登录点开登录对话框，
+    // 后台登录入口（Komari 式，见 ADMIN.md）：顶栏按钮，未登录点开登录对话框，
     // 成功后 token 存 sessionStorage 并跳 /admin；已有有效 token 时按钮变“进入后台”。
     (function(){
-    var btn=document.createElement('button');btn.id='ssr-admin-entry';btn.textContent='登录';
-    btn.style.cssText='padding:4px 14px;border-radius:999px;border:1px solid #d1d5db;background:#fff;color:#1f2937;cursor:pointer;font-size:13px;flex:none;';
-    var bar=document.getElementById('ssr-group-tabs');
-    if(bar){bar.appendChild(btn);}
-    else{document.body.appendChild(btn);btn.style.position='fixed';btn.style.top='10px';btn.style.right='12px';btn.style.zIndex='9999';}
+    var btn=document.getElementById('ssr-admin-entry');
     function setLoggedIn(){btn.textContent='进入后台';btn.onclick=function(){location.href='/admin'};}
     function setLoggedOut(){btn.textContent='登录';btn.onclick=openDialog;}
     function openDialog(){

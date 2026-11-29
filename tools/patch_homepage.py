@@ -92,10 +92,11 @@ PATCHES = [
     # 3./4. 已删除（2026-11-29）：原来在这里往桌面名字格和手机展开行里追加公开备注，
     # 用户澄清从没让加节点的公开备注，节点按一个名字显示；名字格现在只有别名 + 延迟行
     # （延迟行由补丁 #6 加）。分组 pill 也是在这里去的（同上一次修改）。
-    # 5. 分组页签过滤：按 window.__ssrGroup（空=全部）筛 servers
+    # 5. 分组页签过滤 + 搜索过滤：按 window.__ssrGroup（空=全部）筛 servers，
+    # 再按 window.__ssrSearch（空=不过滤）在名字/别名/位置/分组/类型/labels 里做子串匹配
     (
         "t.servers.map((",
-        "t.servers.filter((function(e){return!window.__ssrGroup||e.group===window.__ssrGroup})).map((",
+        "t.servers.filter((function(e){return(!window.__ssrGroup||e.group===window.__ssrGroup)&&(!window.__ssrSearch||(e.name+e.alias+e.location+e.group+e.type+(e.labels||'')).toLowerCase().indexOf(window.__ssrSearch.toLowerCase())>=0)})).map((",
     ),
     # 6. 桌面/手机名字格：追加三网延迟行（原版只在点开展开行后才显示延迟；
     # 在线才显示，离线不显示 stale 值）。锚点是原版名字格整段，直接改成 jsxs

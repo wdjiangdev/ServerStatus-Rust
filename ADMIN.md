@@ -429,3 +429,15 @@ bundle 文件名没变（main.32884401.js），手机直接用了缓存的旧文
   - 电信 ct = js-suzhou-ct-v4.ip.zstaticcdn.com:443（苏州电信）
   - 联通 cu = js-cu-v4.ip.zstaticcdn.com:80（Komari 没有苏州联通任务，用江苏联通）
 - 坑：authorize 的用户名要用 "admin"；配置里第 47 行那个空 username 是邮件配置的，不是后台账号（后台账号是顶层 admin_user），空串登录返回 Missing credentials；密码仍读 /opt/ssr-trial/.admin_pass。
+
+## 首页 Mochi 风格 chrome（2026-11-29）
+
+- 用户要求：首页除节点展示部分，其他按 Komari Mochi 主题做；节点表格不动；Detailed 下拉不加（它是切换节点显示方式的）。
+- 实现（全部在 web/index.html 内联脚本 + 样式，节点表格仍是上游 bundle）：
+  - 顶栏：SERVER MONITORING + ServerStatus-Rust（蓝）+ GitHub 链接 + 登录按钮（原登录逻辑，按钮搬进顶栏）。
+  - 统计卡片（5 张，数据来自 stats.json，每 2 秒刷新）：当前时间（本地时钟）、在线数 n/N + 百分比条、地区数（location 去重）、资产（CPU 核数取 labels 里 spec= 的 C 数求和、内存总量 memory_total 求和、硬盘总量 hdd_total 求和）、流量总览（↑ network_out 求和、↓ network_in 求和，累计值）。
+  - 网速图：canvas 折线面积图，每 2 秒采一次在线节点的 network_tx/rx 求和，留最近 90 点（约 3 分钟），上行绿、下行红，下方显示当前 ↑/↓ 速率。注意：是实时滚动图，不是历史曲线（历史在 /api/history，按节点查）。
+  - 搜索框：写 window.__ssrSearch，表格按补丁 #5 过滤（名字/别名/位置/分组/类型/labels 子串匹配，React 每秒重渲染，1 秒内生效）。
+  - 分组页签：沿用原来的分段控制器，加 Group 标签，移到搜索框下方；总数行 “N servers total, M online”。
+  - bundle 自带深色顶栏（#header，含暗色切换）用 CSS 隐藏，localStorage 强制浅色（Chakra 默认深色），#body 的负上边距清掉，避免双顶栏和深浅混搭。
+- bundle 缓存戳按规矩加 1：`?v=10` → `?v=11`。
