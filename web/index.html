@@ -35,6 +35,48 @@
     var gs=[...new Set((j.servers||[]).map(function(s){return s.group||''}).filter(Boolean))].sort();
     render(gs);}catch(e){}}load();setInterval(load,30000);})();
     </script>
+    <script>
+    // 后台登录入口（Komari 式，见 ADMIN.md）：右上角按钮，未登录点开登录对话框，
+    // 成功后 token 存 sessionStorage 并跳 /admin；已有有效 token 时按钮变“进入后台”。
+    (function(){
+    var btn=document.createElement('button');btn.id='ssr-admin-entry';btn.textContent='登录';
+    btn.style.cssText='position:fixed;top:12px;right:12px;z-index:9999;padding:6px 16px;border-radius:999px;border:1px solid #6b7280;background:#4b5563;color:#f3f4f6;cursor:pointer;font-size:13px;';
+    document.body.appendChild(btn);
+    function setLoggedIn(){btn.textContent='进入后台';btn.onclick=function(){location.href='/admin'};}
+    function setLoggedOut(){btn.textContent='登录';btn.onclick=openDialog;}
+    function openDialog(){
+      if(document.getElementById('ssr-login-overlay'))return;
+      var ov=document.createElement('div');ov.id='ssr-login-overlay';
+      ov.style.cssText='position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.6);display:flex;align-items:center;justify-content:center;';
+      var box=document.createElement('div');
+      box.style.cssText='background:#1f2937;border:1px solid #6b7280;border-radius:8px;padding:20px;width:300px;color:#f3f4f6;';
+      box.innerHTML='<div style="font-size:16px;font-weight:700;margin-bottom:4px">登录后台</div><div style="font-size:12px;color:#9ca3af;margin-bottom:12px">登录后进入管理页</div><input id="ssr-login-user" placeholder="admin" style="width:100%;box-sizing:border-box;padding:8px;margin-bottom:8px;background:#111827;border:1px solid #6b7280;border-radius:4px;color:#f3f4f6" /><input id="ssr-login-pass" type="password" placeholder="密码" style="width:100%;box-sizing:border-box;padding:8px;margin-bottom:8px;background:#111827;border:1px solid #6b7280;border-radius:4px;color:#f3f4f6" /><p id="ssr-login-err" style="color:#f87171;font-size:13px;min-height:18px;margin:4px 0"></p><div style="display:flex;gap:8px;justify-content:flex-end"><button id="ssr-login-cancel" style="padding:7px 14px;background:#4b5563;color:#f3f4f6;border:1px solid #6b7280;border-radius:4px;cursor:pointer">取消</button><button id="ssr-login-go" style="padding:7px 14px;background:#2563eb;color:#fff;border:1px solid #2563eb;border-radius:4px;cursor:pointer">登录</button></div>';
+      ov.appendChild(box);document.body.appendChild(ov);
+      function close(){document.body.removeChild(ov);}
+      ov.addEventListener('click',function(e){if(e.target===ov)close();});
+      box.querySelector('#ssr-login-cancel').onclick=close;
+      var user=box.querySelector('#ssr-login-user'),pass=box.querySelector('#ssr-login-pass');
+      async function doLogin(){
+        var err=box.querySelector('#ssr-login-err');err.textContent='';
+        var u=user.value.trim(),p=pass.value;
+        if(!u||!p){err.textContent='用户名和密码都要填';return;}
+        try{
+          var r=await fetch('/api/admin/authorize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:u,password:p})});
+          var j=await r.json();
+          if(!r.ok)throw new Error(j.error||'登录失败');
+          sessionStorage.setItem('ssr_token',j.access_token);
+          location.href='/admin';
+        }catch(e){err.textContent=e.message;}
+      }
+      box.querySelector('#ssr-login-go').onclick=doLogin;
+      pass.addEventListener('keydown',function(e){if(e.key==='Enter')doLogin();});
+      user.focus();
+    }
+    var tok=sessionStorage.getItem('ssr_token')||'';
+    if(!tok){setLoggedOut();}
+    else{fetch('/api/admin/hosts',{headers:{'Authorization':'Bearer '+tok}}).then(function(r){if(r.ok)setLoggedIn();else{sessionStorage.removeItem('ssr_token');setLoggedOut();}}).catch(function(){setLoggedOut();});}
+    })();
+    </script>
 </body>
 
 </html>

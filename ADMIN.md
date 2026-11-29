@@ -150,3 +150,24 @@ SSR 侧实现（本 fork）：
   改用 Bootlin 64 位工具链（`~/.local/musl-cross/aarch64--musl--stable-2024.02-1`），
   `CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER` / `CC_aarch64_unknown_linux_musl` /
   `AR_aarch64_unknown_linux_musl` 指向它的 `aarch64-linux-gcc/ar`。
+
+## Komari 式进后台与设置交互（2026-11-29，用户要的“跟 Komari 一样”）
+
+Komari 侧的事实（直读 komari-web 源码 `main` 分支）：
+- 每页顶部导航栏，右边一个「登录」按钮，点开是登录对话框（用户名/密码，错了在框里
+  显示），登录成功直接跳 `/manage`；已登录时按钮变齿轮进 `/manage`，在管理页里
+  变成退出 + 回首页两个图标。
+- `/manage` 是左侧边栏 + 右边内容区布局，节点表、设置（站点/SSO/通用分开的子页）、
+  会话、账号各是一页，不是全堆在一页上滚动。
+
+SSR 侧实现（本 fork，只改 `web/` 静态文件，服务端不用动）：
+- 首页 `web/index.html` 注入登录入口脚本（与分组页签同款注入方式）：右上角固定按钮，
+  未登录显示「登录」，点开对话框（用户名/密码，Enter 提交，错了框里显示），成功后
+  token 存 `sessionStorage['ssr_token']` 并跳 `/admin`；已有有效 token 时（启动时调
+  一次 `GET /api/admin/hosts` 验）按钮变「进入后台」，直跳 `/admin`。
+- 后台 `web/admin.html` 改成侧边栏切页：左边栏（节点/动态分组/告警/探测目标/安装命令）
+  + 右边一次只显示一个区（`showSection`），顶部有「← 回首页」与退出登录；登录卡片
+  保留，作为直接访问 `/admin` 且无 token 时的兜底。
+- 保存反馈不再用 `alert` 弹窗：每区一个行内状态行（`setStatus`，绿字已保存/红字失败
+  原因）；删除改二次确认（点一次变「确认删除？」，4 秒内再点才执行），提示文字保留
+  在状态行里；复制 install_sh 失败时仍用 `prompt` 兜底。
