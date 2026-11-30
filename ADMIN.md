@@ -708,4 +708,22 @@ bundle 文件名没变（main.32884401.js），手机直接用了缓存的旧文
   （loss>=20 或超时红、lat>200 或 loss>=5 琥珀、其余绿），title 带 lat/loss。
   任务来源：三网（show_latency 关时不列）+ ping_results。原 .foot 的 ping 徽章保留。
 
-### 部署记录（2026-11-30，待填）
+### 部署记录（2026-11-30）
+- 提交 d306b12（admin-panel，已 push，gh 核验远端一致）。
+- 构建：沙箱本地 musl 静态构建（Bootlin x86-64 musl 工具链 + rustup stable，
+  static-pie，17MB），cargo check 与 release 构建均过（仅存量 manifest 警告）。
+- 本地端到端（临时文件模式 config + 伪造 JSON POST /report + log notifier）四项全过：
+  ①宽限期：grace=90 的主机离线后 NodeDown 在 +122~132s 才报（≥30+90），且只报一次；
+  ②负载告警：窗口 30s、CPU 99%>阈值 50%，约 40s 触发 LoadAlert，文案含占比；
+  ③流量告警：上限 100MiB，用量 89% 报 step 85、升到 96% 再报 step 95；
+  ④自动续期：在线且已过期的年付主机 expire 2026-11-29→2027-11-29 并落盘，
+  离线主机不续；总开关关时不续（生产即此状态）。
+  注：负载窗口须 ≥30s 才凑满采样（采样间隔 10s、需 ≥3 样本且跨度 ≥窗口 80%），
+  alert_window_secs 设 10 不会触发，属预期行为。
+- 部署：scp 到 greensbank /opt/ssr-trial，旧二进制备份 stat_server.bak-20261130-1407，
+  systemctl restart ssr-server。验收：5/5 在线（JP-greensbank、kr2arm02、us2amd、
+  sgparm01、kr1arm02）、/dash 含 statusbar/pingPanel 代码、/komari/komari.css 含
+  pingbars 新样式、common.js 四档 lvl 生效、/admin 表单含宽限期/阈值/流量告警/
+  自动续期字段、HTTPS 8443 与 HTTP 8080 均通、日志无 panic/error。
+- 生产 config.toml 未写 auto_renew（总开关保持默认关），jpsbank 的 2027-11-01
+  到期不会被自动续，需要时在原始配置 [expire_notify] 里加 auto_renew = true。
