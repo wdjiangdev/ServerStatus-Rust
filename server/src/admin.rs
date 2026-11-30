@@ -218,8 +218,8 @@ pub async fn create_host(
     if input.name.trim().is_empty() {
         return err(StatusCode::BAD_REQUEST, "name is empty");
     }
-    if input.name.contains(|c: char| c.is_whitespace() || c == '/') {
-        return err(StatusCode::BAD_REQUEST, "name must not contain spaces or /");
+    if input.name.contains('/') {
+        return err(StatusCode::BAD_REQUEST, "name must not contain /");
     }
     let name = input.name.trim().to_string();
     let password = if input.password.is_empty() {
@@ -409,22 +409,24 @@ pub async fn update_host(
     Json(input): Json<HostInput>,
 ) -> Response {
     // 改名：路径里的 name 是旧名，body 里的 name 是新名。校验：新名不能
-    // 为空、不能含空格或 /、不能撞上另一台主机的名。客户端用固定 uuid
-    // 登录，改名不影响客户端（不用改 -u、不用重启）；显示名一改，后台
-    // 的统计行也跟着搬过去，不留旧名的离线行。
+    // 为空、不能含 /；空格已放开（2026-11-30）。撞名仍拒绝：uuid 只是
+    // 客户端登录身份，运行时统计（stat_map/hosts_map）与历史曲线都按
+    // name 索引，两台同名会把统计合并成一行，所以 name 仍须唯一。
+    // 客户端用固定 uuid 登录，改名不影响客户端（不用改 -u、不用重启）；
+    // 显示名一改，后台的统计行也跟着搬过去，不留旧名的离线行。
     let new_name = input.name.trim().to_string();
     if new_name.is_empty() {
         return err(StatusCode::BAD_REQUEST, "name 不能为空");
     }
-    if new_name.contains(|c: char| c.is_whitespace() || c == '/') {
-        return err(StatusCode::BAD_REQUEST, "name 不能含空格或 /");
+    if new_name.contains('/') {
+        return err(StatusCode::BAD_REQUEST, "name 不能含 /");
     }
     {
         let cfg = crate::config_snapshot();
         if new_name != name && cfg.hosts.iter().any(|h| h.name == new_name) {
             return err(
                 StatusCode::BAD_REQUEST,
-                &format!("name `{new_name}` 已存在"),
+                &format!("name `{new_name}` 已存在（统计按 name 索引，撞名会合并）"),
             );
         }
     }
@@ -491,6 +493,49 @@ pub async fn delete_host(_claims: Claims, Path(name): Path<String>) -> Response 
     }) {
         Ok(cfg) => (StatusCode::OK, Json(json!({ "code": 0, "hosts": cfg.hosts }))).into_response(),
         Err(e) => err(StatusCode::NOT_FOUND, &e),
+    }
+}
+
+/// [拖拽排序] 按 uuid 列表重排 config 里的 hosts 顺序并落盘。
+/// 顺序即权重：rebuild_maps 按位置算 weight = 10000 - idx，首页按
+/// weight 降序排，所以拖拽后首页顺序随之变（统计线程下一轮即生效）。
+/// 校验：uuid 集合必须与现有主机完全一致（不多不少、不重不缺），
+/// 否则 400，拒绝部分重排导致顺序丢失。
+#[derive(Deserialize)]
+pub struct ReorderInput {
+    pub uuids: Vec<String>,
+}
+
+pub async fn reorder_hosts(_claims: Claims, Json(input): Json<ReorderInput>) -> Response {
+    {
+        let cfg = crate::config_snapshot();
+        let mut have: Vec<&str> = cfg.hosts.iter().map(|h| h.uuid.as_str()).collect();
+        let mut want: Vec<&str> = input.uuids.iter().map(|u| u.as_str()).collect();
+        have.sort_unstable();
+        want.sort_unstable();
+        if have != want {
+            return err(
+                StatusCode::BAD_REQUEST,
+                "uuid 列表与现有主机不一致（须包含全部主机且不重复）",
+            );
+        }
+    }
+    match apply_config(|cfg| {
+        let mut by_uuid: HashMap<String, crate::config::Host> = cfg
+            .hosts
+            .drain(..)
+            .map(|h| (h.uuid.clone(), h))
+            .collect();
+        for u in &input.uuids {
+            match by_uuid.remove(u) {
+                Some(h) => cfg.hosts.push(h),
+                None => return Err(format!("unknown uuid `{u}`")),
+            }
+        }
+        Ok(())
+    }) {
+        Ok(cfg) => (StatusCode::OK, Json(json!({ "code": 0, "hosts": cfg.hosts }))).into_response(),
+        Err(e) => err(StatusCode::BAD_REQUEST, &e),
     }
 }
 

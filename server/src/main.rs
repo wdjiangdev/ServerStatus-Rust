@@ -113,6 +113,7 @@ fn create_app_router() -> Router {
         .route("/api/ping-tasks", get(http::get_ping_tasks))
         .route("/api/admin/authorize", post(jwt::authorize))
         .route("/api/admin/hosts", get(admin::list_hosts).post(admin::create_host))
+        .route("/api/admin/hosts/reorder", post(admin::reorder_hosts))
         .route(
             "/api/admin/hosts/{name}",
             put(admin::update_host).delete(admin::delete_host),

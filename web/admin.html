@@ -125,11 +125,11 @@ try{ if(sessionStorage.getItem('ssr_token')) document.documentElement.classList.
       <button class="primary" onclick="saveHost()">保存节点（新增或修改）</button>
       <button onclick="clearHostForm()">清空表单</button>
     </div>
-    <p class="muted">点“编辑”把一行填进表单再保存；改 name 字段就是改名（不能含空格或 /，也不能撞上另一台主机的名——后台统计按 name 索引）。改名不影响客户端：登录凭 uuid，不用改 -u、不用重启。名字只用 name 一个（原 alias 展示名已下线，存量值保留在配置里、首页照常优先显示 alias，没有 alias 时显示 name）。删节点不会删它的历史曲线，stats.json 里旧数据 60 秒后随保存刷新。月上限按月流起始日重置；流量告警开时月用量到 80% 起、每再涨 5% 报一次。负载告警：窗口内超标样本占比达到设定值才报，短暂抖动不报；离线宽限期是在全局下线判定之外再等多少秒才报下线。隐藏的节点不在首页和 stats.json 里显示，后台仍可见。到期提醒与到期自动续期总开关都在「告警」页里改。</p>
+    <p class="muted">点“编辑”把一行填进表单再保存；改 name 字段就是改名（不能含 /，也不能撞上另一台主机的名——后台统计与历史曲线都按 name 索引，撞名会把两台的统计合并成一行；<b>空格可以带</b>）。改名不影响客户端：登录凭 uuid，不用改 -u、不用重启。名字只用 name 一个（原 alias 展示名已下线，存量值保留在配置里、首页照常优先显示 alias，没有 alias 时显示 name）。删节点不会删它的历史曲线，stats.json 里旧数据 60 秒后随保存刷新。月上限按月流起始日重置；流量告警开时月用量到 80% 起、每再涨 5% 报一次。负载告警：窗口内超标样本占比达到设定值才报，短暂抖动不报；离线宽限期是在全局下线判定之外再等多少秒才报下线。隐藏的节点不在首页和 stats.json 里显示，后台仍可见。到期提醒与到期自动续期总开关都在「告警」页里改。</p>
     <div class="row" id="groupTabs"></div>
     <div class="row"><input id="h-search" placeholder="Find the server…（名字 / 别名 / 位置 / 分组 / IP）" style="flex:1;min-width:220px" oninput="hostSearch=this.value.trim().toLowerCase();renderHosts()" /> <button class="primary" onclick="addHost()">+ Add</button></div>
     <div class="table-wrap"><table><thead><tr><th>uuid</th><th class="sortable" data-sort="name" onclick="sortHostsBy('name')">名字</th><th>版本</th><th class="sortable" data-sort="group" onclick="sortHostsBy('group')">分组</th><th class="sortable" data-sort="location" onclick="sortHostsBy('location')">位置</th><th>IP</th><th class="sortable" data-sort="type" onclick="sortHostsBy('type')">类型</th><th class="sortable" data-sort="traffic" onclick="sortHostsBy('traffic')">月上限</th><th class="sortable" data-sort="expire" onclick="sortHostsBy('expire')">账单</th><th>备注</th><th>标签</th><th>告警/禁用</th><th>操作</th></tr></thead><tbody id="hosts"></tbody></table></div>
-    <p class="muted">点表头可排序：名字 / 分组 / 位置 / 类型 / 月上限（按已用占比）/ 账单（按到期日）；再点一次反序，排序选择会记住。</p>
+    <p class="muted">点表头可排序：名字 / 分组 / 位置 / 类型 / 月上限（按已用占比）/ 账单（按到期日）；再点一次反序，排序选择会记住。拖拽行可手动调顺序（仅在未表头排序、未筛选分组、未搜索时可用，拖动后自动保存到配置，刷新和重启后保持，首页顺序也随之调整）。</p>
     <p class="status" id="st-hosts"></p>
   </section>
 
@@ -431,16 +431,42 @@ function markSortHeads(){
     th.textContent = base + (hostSort.key===th.dataset.sort ? (hostSort.dir>0 ? ' ▲' : ' ▼') : '');
   });
 }
+// [拖拽排序] 仅在未表头排序、未分组筛选、未搜索时可拖：此时的行顺序就是
+// 配置顺序。拖动时按鼠标在目标行上下半区插到其前/后，松手后把整表 uuid
+// 顺序 POST 到 /api/admin/hosts/reorder 落盘；失败则按原 hosts 重绘。
+let dragUuid = null;
+function canDragOrder(){ return !hostSort.key && !adminGroup && !hostSearch; }
 function renderHosts(){
   markSortHeads();
   const q = hostSearch;
   const list = applyHostSort(hosts.filter(h=>(!adminGroup || (adminGroup==='__none__' ? !h.group : h.group===adminGroup)) && (!q || [h.name,h.alias,h.location,h.group,h.ip,h.ipv6].join(' ').toLowerCase().includes(q))));
+  const drag = canDragOrder();
   document.getElementById('hosts').innerHTML = list.map(x=>{
     const remark = [x.public_remark?('公开：'+esc(x.public_remark)+(x.show_remark===false?'（首页不显示）':'')):'', x.remark?('私密：'+esc(x.remark)):''].filter(Boolean).join('<br>');
     const bill = (x.price ? esc(x.price)+(x.billing ? '/'+esc(x.billing) : '') : '免费') + '<br><span class="muted">' + (x.expire ? expireCell(x) : '长期') + '</span>';
     const ipCell = (x.ip ? esc(x.ip)+' <button onclick="copyText(\''+x.ip+'\',this)">复制</button>' : '') + (x.ipv6 ? '<br>'+esc(x.ipv6)+' <button onclick="copyText(\''+x.ipv6+'\',this)">复制</button>' : '');
-    return `<tr><td><code title="${esc(x.uuid||'')}">${esc((x.uuid||'').slice(0,8))}</code></td><td><b>${esc(x.name)}</b></td><td>${esc(x.version||'')}</td><td>${esc(x.group||'')}</td><td>${esc(x.location)}</td><td class="ip" title="${esc([x.ip,x.ipv6].filter(Boolean).join(' '))}">${ipCell}</td><td>${esc(x.type)}</td><td>${limitCell(x)}</td><td>${bill}</td><td class="wrap">${remark}</td><td class="labels" title="${esc(x.labels)}">${esc(x.labels)}</td><td>${x.notify?'告警':''} ${x.disabled?'禁用':''} ${x.hidden?'隐藏':''} ${x.show_latency===false?'不显示延迟':''} ${((x.grace_period_secs||0)>0||(x.alert_cpu||0)>0||(x.alert_mem||0)>0||(x.alert_disk||0)>0)?'精细告警':''} ${x.auto_renew===false?'不自动续期':''}</td><td><button onclick='openInstallDialog(${JSON.stringify(x.name)})'>安装</button> <button onclick='editHost(${JSON.stringify(x.name)})'>编辑</button> <button onclick='billHost(${JSON.stringify(x.name)})'>账单</button> <button onclick='delHost(${JSON.stringify(x.name)}, this)'>删除</button></td></tr>`;
+    return `<tr data-uuid="${esc(x.uuid||'')}" draggable="${drag}" style="${drag?'cursor:grab':''}"><td><code title="${esc(x.uuid||'')}">${esc((x.uuid||'').slice(0,8))}</code></td><td><b>${esc(x.name)}</b></td><td>${esc(x.version||'')}</td><td>${esc(x.group||'')}</td><td>${esc(x.location)}</td><td class="ip" title="${esc([x.ip,x.ipv6].filter(Boolean).join(' '))}">${ipCell}</td><td>${esc(x.type)}</td><td>${limitCell(x)}</td><td>${bill}</td><td class="wrap">${remark}</td><td class="labels" title="${esc(x.labels)}">${esc(x.labels)}</td><td>${x.notify?'告警':''} ${x.disabled?'禁用':''} ${x.hidden?'隐藏':''} ${x.show_latency===false?'不显示延迟':''} ${((x.grace_period_secs||0)>0||(x.alert_cpu||0)>0||(x.alert_mem||0)>0||(x.alert_disk||0)>0)?'精细告警':''} ${x.auto_renew===false?'不自动续期':''}</td><td><button onclick='openInstallDialog(${JSON.stringify(x.name)})'>安装</button> <button onclick='editHost(${JSON.stringify(x.name)})'>编辑</button> <button onclick='billHost(${JSON.stringify(x.name)})'>账单</button> <button onclick='delHost(${JSON.stringify(x.name)}, this)'>删除</button></td></tr>`;
   }).join('');
+  bindDragRows();
+}
+function bindDragRows(){
+  const tb = document.getElementById('hosts');
+  tb.querySelectorAll('tr').forEach(tr=>{
+    tr.addEventListener('dragstart', e=>{ dragUuid = tr.dataset.uuid; e.dataTransfer.effectAllowed = 'move'; try{ e.dataTransfer.setData('text/plain', dragUuid); }catch(_){} });
+    tr.addEventListener('dragover', e=>{ if(!dragUuid || dragUuid===tr.dataset.uuid) return; e.preventDefault(); const r = tr.getBoundingClientRect(); const before = (e.clientY - r.top) < r.height/2; tr.parentNode.insertBefore(document.querySelector(`tr[data-uuid="${dragUuid}"]`), before ? tr : tr.nextSibling); });
+    tr.addEventListener('drop', e=>{ e.preventDefault(); });
+    tr.addEventListener('dragend', ()=>{ const u = dragUuid; dragUuid = null; if(u) saveDragOrder(); });
+  });
+}
+async function saveDragOrder(){
+  const order = [...document.querySelectorAll('#hosts tr')].map(tr=>tr.dataset.uuid);
+  const before = hosts.map(h=>h.uuid).join(',');
+  if(order.join(',')===before){ return; }
+  let r = null, errMsg = '';
+  try { r = await api('/api/admin/hosts/reorder', {method:'POST', body: JSON.stringify({uuids: order})}); }
+  catch(e){ errMsg = e.message || '网络错误'; }
+  if(r && r.code===0){ hosts = r.hosts; renderHosts(); const st = document.getElementById('st-hosts'); if(st) st.textContent = '顺序已保存（首页随之调整）'; }
+  else { renderHosts(); alert('保存顺序失败：' + (errMsg || ((r && r.message) || '未知错误'))); }
 }
 function hostForm(){
   return {

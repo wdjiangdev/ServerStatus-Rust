@@ -585,7 +585,7 @@ bundle 文件名没变（main.32884401.js），手机直接用了缓存的旧文
 ### 改名支持（admin.html + admin.rs update_host）
 - 用户问 name 能不能改：以前 update_host 直接拒（renaming not supported），表单提示也写着“改名不支持，删了重建”。现支持：点“编辑”把一行填进表单，改 name 字段保存就是改名。
 - 前端：新增 `editingName`（正在改的那台旧名）；editHost 置它，clearHostForm 清它；saveHost 有 editingName 时 PUT 到旧名（body 里带新名），否则 POST 新建；提示文案改成改名说明 + 客户端同步提醒。
-- 后端：update_host 校验新名（不能为空、不能含空格或 /、不能撞上另一台主机的名，错了 400），通过后 `h.name = new_name` 再走 apply_config（rebuild_maps 按新名重建 hosts_map，不用重启）。
+- 后端：update_host 校验新名（不能为空、不能含空格或 /、不能撞上另一台主机的名，错了 400），通过后 `h.name = new_name` 再走 apply_config（rebuild_maps 按新名重建 hosts_map，不用重启）。【2026-11-30 晚改：空格已放开，只禁 `/`；撞名仍禁——见「拖拽排序与名字空格」一节】
 - 关键后果（已过期，见下一节 UUID 身份）：2026-11-30 晚改成 UUID 身份后，改名不再影响客户端——客户端用固定 uuid 登录，改名只改显示名，统计行也跟着搬过去，不留旧名的离线行。旧名历史曲线留在 history.json 里 72 小时过期（history 仍按 name 存，改名后新名下重新开始记）。
 - 本地端到端验证（新 binary，/tmp/renametest）：改名成功、旧名消失新名出现、alias 保留；重名/空格/空名全 400；旧名上报 401、新名上报 200、stats.json 里是新名带原 alias。全过。
 - 部署：构建 `00bf082f59df05f236792a208b97a55ffd383ebf429564f39cb0b2d2371c4ded`（commit 11dea47），备份 `/opt/ssr-trial/stat_server.bak-20261130-1123`；线上 /admin 含 editingName 与新提示、旧提示已无；5/5 在线，5 台名字未变（没动任何一台的真名）。真浏览器复查首页：标题 SERVER MONITORING、11 行、5 台全在。
@@ -791,3 +791,17 @@ bundle 文件名没变（main.32884401.js），手机直接用了缓存的旧文
 - 后台铺宽（用户同日截图反馈，对照 Komari 后台）：body max-width 1180→1760，
   IP 列 max-width 300px、标签列 180px 截断（title 看全文），1920 宽下节点表
   scrollWidth==容器宽、无横滚（无头 Chrome 实测）。
+
+## 拖拽排序与名字空格（2026-11-30 晚，用户群里追加）
+- 拖拽排序：POST /api/admin/hosts/reorder {uuids:[...]}，校验 uuid 集合与
+  现有主机完全一致才重排 config hosts 数组并落盘；rebuild_maps 按位置算
+  weight=10000-idx，首页按 weight 降序，所以拖后首页顺序随之变。前端
+  tbody 行 draggable，dragover 按鼠标上下半区插行，松手后 POST 保存；
+  仅在未表头排序、未分组筛选、未搜索时可拖（否则行顺序不是配置顺序），
+  拖后清表头排序状态、顺序即配置顺序。
+- 名字空格：update_host/create_host 去掉空白字符禁令，只禁 `/`（name 进
+  URL 路径 /api/admin/hosts/:name 与 /node?name=，斜杠会破路由）。撞名仍
+  400——核实过：uuid 只是登录身份，运行时统计 stat_map/hosts_map 与历史
+  曲线 history.json 都按 name 索引（config.rs uuid_map 只做登录翻名），
+  两台同名会把统计与历史合并成一行；要真支持重名须把统计层全改按 uuid
+  索引（大改），本次不做，口径在报错与表单提示里写明。
