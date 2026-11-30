@@ -75,8 +75,10 @@
         <a class="gh" href="https://github.com/wdjiangdev/ServerStatus-Rust" target="_blank" rel="noopener">GitHub</a>
         <button class="tool" id="ssr-theme-btn" type="button">跟随系统</button>
         <button class="tool" id="ssr-lang-btn" type="button">EN</button>
+        <button class="tool" id="ssr-collapse-btn" type="button">收起</button>
         <button class="login" id="ssr-admin-entry" type="button">登录</button>
       </div>
+      <div id="ssr-info">
       <div class="ssr-cards" id="ssr-cards">
         <div class="ssr-card"><div class="lb">Current Time</div><div class="vl" id="ssr-time">--:--:--</div></div>
         <div class="ssr-card"><div class="lb">Current Online</div><div class="vl"><span id="ssr-online">--/--</span> <small id="ssr-online-pct"></small></div><div class="ssr-bar"><i id="ssr-online-bar" style="width:0%"></i></div></div>
@@ -88,6 +90,7 @@
         <div class="lb">Network Speed</div>
         <canvas id="ssr-chart"></canvas>
         <div class="ssr-speed"><span class="up" id="ssr-sp-up">↑ --</span> &nbsp; <span class="dn" id="ssr-sp-dn">↓ --</span></div>
+      </div>
       </div>
       <div class="ssr-searchrow">
         <input id="ssr-search" type="search" placeholder="Search nodes by name, region, OS..." autocomplete="off">
@@ -106,7 +109,7 @@
     // 搜索写 window.__ssrSearch，表格按补丁 #5 过滤；React 自身每秒轮询重渲染，过滤 1 秒内生效。
     (function(){
     window.__ssrLang='zh';try{window.__ssrLang=localStorage.getItem('ssr-lang')||'zh';}catch(e){}
-    var I18N={zh:{login:'登录',admin:'进入后台',dlgTitle:'登录后台',dlgSub:'登录后进入管理页',passPh:'密码',cancel:'取消',signIn:'登录',fillBoth:'用户名和密码都要填',themeAuto:'跟随系统',themeDark:'深色',themeLight:'浅色',langBtn:'EN'},en:{login:'Login',admin:'Admin Panel',dlgTitle:'Admin Login',dlgSub:'Sign in to open the admin panel',passPh:'Password',cancel:'Cancel',signIn:'Sign in',fillBoth:'Username and password are required',themeAuto:'Auto',themeDark:'Dark',themeLight:'Light',langBtn:'中文'}};
+    var I18N={zh:{login:'登录',admin:'进入后台',dlgTitle:'登录后台',dlgSub:'登录后进入管理页',passPh:'密码',cancel:'取消',signIn:'登录',fillBoth:'用户名和密码都要填',themeAuto:'跟随系统',themeDark:'深色',themeLight:'浅色',langBtn:'EN',collapseHide:'收起',collapseShow:'展开'},en:{login:'Login',admin:'Admin Panel',dlgTitle:'Admin Login',dlgSub:'Sign in to open the admin panel',passPh:'Password',cancel:'Cancel',signIn:'Sign in',fillBoth:'Username and password are required',themeAuto:'Auto',themeDark:'Dark',themeLight:'Light',langBtn:'中文',collapseHide:'Hide',collapseShow:'Show'}};
     window.__ssrT=function(k){var L=I18N[window.__ssrLang]||I18N.zh;return L[k]||I18N.zh[k];};
     function effTheme(){var m='auto';try{m=localStorage.getItem('ssr-theme')||'auto';}catch(e){} if(m==='auto'){return (window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light';} return m;}
     function applyTheme(){var d=effTheme();try{localStorage.setItem('chakra-ui-color-mode',d);}catch(e){} document.documentElement.setAttribute('data-theme',d); var b=document.getElementById('ssr-theme-btn'); if(b){var m='auto';try{m=localStorage.getItem('ssr-theme')||'auto';}catch(e){} b.textContent=window.__ssrT(m==='auto'?'themeAuto':m==='dark'?'themeDark':'themeLight');} var l=document.getElementById('ssr-lang-btn'); if(l){l.textContent=window.__ssrT('langBtn');}}
@@ -114,6 +117,11 @@
     try{matchMedia('(prefers-color-scheme: dark)').addEventListener('change',function(){var m='auto';try{m=localStorage.getItem('ssr-theme')||'auto';}catch(e){} if(m==='auto'){applyTheme();location.reload();}});}catch(e){}
     document.getElementById('ssr-theme-btn').addEventListener('click',function(){var m='auto';try{m=localStorage.getItem('ssr-theme')||'auto';}catch(e){} var n=m==='auto'?'dark':m==='dark'?'light':'auto';try{localStorage.setItem('ssr-theme',n);}catch(e){} location.reload();});
     document.getElementById('ssr-lang-btn').addEventListener('click',function(){var n=window.__ssrLang==='en'?'zh':'en';try{localStorage.setItem('ssr-lang',n);}catch(e){} location.reload();});
+    // 上半部分（统计卡片 + 网速图）可折叠，状态记 localStorage ssr-info-collapsed；
+    // 搜索、分组、总数行留在外面，折叠后还能用。
+    function applyCollapse(){var c=false;try{c=localStorage.getItem('ssr-info-collapsed')==='1';}catch(e){} var el=document.getElementById('ssr-info');if(el)el.style.display=c?'none':''; var b=document.getElementById('ssr-collapse-btn');if(b)b.textContent=window.__ssrT(c?'collapseShow':'collapseHide');}
+    applyCollapse();
+    document.getElementById('ssr-collapse-btn').addEventListener('click',function(){var c=false;try{c=localStorage.getItem('ssr-info-collapsed')==='1';}catch(e){} try{localStorage.setItem('ssr-info-collapsed',c?'0':'1');}catch(e){} applyCollapse();});
     window.__ssrGroup='';window.__ssrSearch='';
     var $=function(id){return document.getElementById(id)};
     function fmtB(n){if(n>=1099511627776)return (n/1099511627776).toFixed(2)+' TB';if(n>=1073741824)return (n/1073741824).toFixed(2)+' GB';if(n>=1048576)return (n/1048576).toFixed(2)+' MB';if(n>=1024)return (n/1024).toFixed(2)+' KB';return n+' B';}
@@ -131,9 +139,10 @@
       line('dn','#ef4444','rgba(239,68,68,.08)');
       line('up','#22c55e','rgba(34,197,94,.08)');
     }
-    var curGroup='',lastGroups='';
+    // 分组页签：列表或当前选中任一变化都重渲染，否则点选后高亮不动（All 一直亮着）。
+    var curGroup='',lastGroups='',lastSel='';
     function renderTabs(gs){
-      var key=gs.join('|');if(key===lastGroups)return;lastGroups=key;
+      var key=gs.join('|');if(key===lastGroups&&curGroup===lastSel)return;lastGroups=key;lastSel=curGroup;
       var seg=$('ssr-group-seg');seg.innerHTML='';
       [{k:'',t:'All'}].concat(gs.map(function(g){return{k:g,t:g}})).forEach(function(x){
         var b=document.createElement('button');b.textContent=x.t;
