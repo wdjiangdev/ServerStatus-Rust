@@ -745,3 +745,10 @@ bundle 文件名没变（main.32884401.js），手机直接用了缓存的旧文
   探测页加 ping_tasks 逐行编辑（GET/PUT /api/admin/ping-tasks）；站点页加
   首页主题与历史记录（开关/采样间隔/保留小时，走 /api/admin/site 扩展）。
   原始配置改名「原始配置（高级）」，定位为兜底（tpl、接收器脚本、监听地址）。
+- 部署记录：提交 0e489f5（admin-panel，gh 核验）；musl 构建后部署 greensbank
+  （备份 stat_server.bak-20261130-1517），本地端到端先验：expire-notify
+  GET/PUT 落盘、notify 多通道字段、site 主题/历史、ping-tasks 写入后公开
+  接口可见、无 alias 更新主机保留旧 alias、/classic 含卡片面板按钮。
+  真站验收：5/5 在线；/api/admin/expire-notify 返回 auto_renew=false
+  （生产总开关保持关）；notify/site/ping-tasks 新接口均通；/admin 含
+  到期总开关等新表单；/classic 含「卡片面板」入口；日志无 panic。
