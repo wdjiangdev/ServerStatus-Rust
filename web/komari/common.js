@@ -31,7 +31,8 @@
   K.speed = function (n, si) { return K.bytes(n, si, 1) + '/s'; };
 
   K.pct = function (used, total) { return total > 0 ? (used * 100) / total : 0; };
-  K.lvl = function (p) { return p >= 90 ? 'bad' : p >= 70 ? 'warn' : ''; };
+  // [P0-3 Mochi Modern] 进度条四档：<=50 绿、<=70 蓝、<=90 琥珀、>90 红
+  K.lvl = function (p) { return p > 90 ? 'bad' : p > 70 ? 'warn' : p > 50 ? 'blue' : ''; };
 
   K.label = function (labels, key) {
     const m = String(labels || '').split(';').map((x) => x.split('=')).find((kv) => kv[0] && kv[0].trim() === key);

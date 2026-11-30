@@ -149,6 +149,13 @@ impl crate::notifier::Notifier for Webhook {
                 String::new()
             };
             scope.push("expire_msg", expire_msg);
+            // [P0-1] 负载/流量告警文案，脚本里可用 alert_msg
+            let alert_msg = if matches!(*e, Event::LoadAlert | Event::TrafficAlert) {
+                crate::notifier::render_alert(stat)
+            } else {
+                String::new()
+            };
+            scope.push("alert_msg", alert_msg);
             scope.push("host", to_dynamic(stat)?);
             scope.push("config", to_dynamic(r)?);
             scope.push("ip_info", to_dynamic(stat.ip_info.as_ref())?);

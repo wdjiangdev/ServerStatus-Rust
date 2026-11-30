@@ -82,6 +82,20 @@ fn gen_password() -> String {
     Uuid::new_v4().to_string().replace('-', "")[..16].to_string()
 }
 
+/// [P0-2] 到期自动续期：把某主机的 expire 改成新日期并持久化+热加载。
+/// 由 stats timer 线程在锁外调用（apply_config 内部会 snapshot/save/push）。
+/// 主机不存在或保存失败返回 false。
+pub fn renew_expire(name: &str, new_expire: &str) -> bool {
+    apply_config(|cfg| {
+        let Some(h) = cfg.hosts.iter_mut().find(|h| h.name == name) else {
+            return Err(format!("host `{name}` not found"));
+        };
+        h.expire = new_expire.to_string();
+        Ok(())
+    })
+    .is_ok()
+}
+
 // ---------------------------------------------------------------- hosts
 
 #[derive(Debug, Deserialize)]
@@ -128,6 +142,31 @@ pub struct HostInput {
     pub billing: String,
     #[serde(default)]
     pub hidden: bool,
+    // [P0-1] 告警精细化
+    #[serde(default)]
+    pub grace_period_secs: u64,
+    #[serde(default)]
+    pub alert_cpu: f64,
+    #[serde(default)]
+    pub alert_mem: f64,
+    #[serde(default)]
+    pub alert_disk: f64,
+    #[serde(default = "default_alert_window")]
+    pub alert_window_secs: u64,
+    #[serde(default = "default_alert_ratio")]
+    pub alert_ratio: u64,
+    #[serde(default = "default_true")]
+    pub traffic_alert: bool,
+    // [P0-2] 到期自动续期（逐节点）
+    #[serde(default = "default_true")]
+    pub auto_renew: bool,
+}
+
+fn default_alert_window() -> u64 {
+    300
+}
+fn default_alert_ratio() -> u64 {
+    80
 }
 
 fn normalize_limit_type(s: &str) -> String {
@@ -213,6 +252,14 @@ pub async fn create_host(
         price: input.price,
         billing: input.billing,
         hidden: input.hidden,
+        grace_period_secs: input.grace_period_secs,
+        alert_cpu: input.alert_cpu,
+        alert_mem: input.alert_mem,
+        alert_disk: input.alert_disk,
+        alert_window_secs: input.alert_window_secs,
+        alert_ratio: input.alert_ratio,
+        traffic_alert: input.traffic_alert,
+        auto_renew: input.auto_renew,
         ..Default::default()
     };
     match apply_config(|cfg| {
@@ -372,6 +419,14 @@ pub async fn update_host(
         h.price = input.price;
         h.billing = input.billing;
         h.hidden = input.hidden;
+        h.grace_period_secs = input.grace_period_secs;
+        h.alert_cpu = input.alert_cpu;
+        h.alert_mem = input.alert_mem;
+        h.alert_disk = input.alert_disk;
+        h.alert_window_secs = input.alert_window_secs;
+        h.alert_ratio = input.alert_ratio;
+        h.traffic_alert = input.traffic_alert;
+        h.auto_renew = input.auto_renew;
         Ok(())
     }) {
         Ok(cfg) => {
@@ -427,6 +482,9 @@ pub struct GroupInput {
     pub remark: String,
     #[serde(default)]
     pub hidden: bool,
+    // [P0-2] 分组注册节点是否允许到期自动续期
+    #[serde(default = "default_true")]
+    pub auto_renew: bool,
 }
 
 pub async fn list_groups(_claims: Claims) -> Json<Value> {
@@ -459,6 +517,7 @@ pub async fn create_group(
         billing: input.billing,
         remark: input.remark,
         hidden: input.hidden,
+        auto_renew: input.auto_renew,
         ..Default::default()
     };
     match apply_config(|cfg| {

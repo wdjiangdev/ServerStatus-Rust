@@ -128,6 +128,10 @@ pub struct HostStat {
     pub billing: String,
     #[serde(skip_serializing, skip_deserializing)]
     pub hidden: bool,
+    // [P0-1] 告警详情（仅在发给 notifier 的克隆上填写，绝不写进 stat_map 存量条目；
+    // 序列化保留，与 expire 系列同口径，log/webhook 的 host 序列化能看到它）
+    #[serde(default = "Default::default", skip_deserializing)]
+    pub alert_detail: String,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

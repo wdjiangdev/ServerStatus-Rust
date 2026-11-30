@@ -33,6 +33,49 @@
   const $ = (id) => document.getElementById(id);
   $('q').addEventListener('input', render);
 
+  // [P0-3] Ping 历史：key=主机名|任务名，保留最近 18 个采样点（页面内存，刷新即清）
+  const pingHist = new Map();
+  function pingTasks(s) {
+    const t = [];
+    if (s.show_latency !== false) {
+      t.push({ name: '联通', latency: s.time_10010, loss: s.ping_10010 });
+      t.push({ name: '电信', latency: s.time_189, loss: s.ping_189 });
+      t.push({ name: '移动', latency: s.time_10086, loss: s.ping_10086 });
+    }
+    (s.ping_results || []).forEach((p) => t.push({ name: p.name, latency: p.latency, loss: p.loss }));
+    return t;
+  }
+  function pushPing(s) {
+    if (!K.online(s)) return; // 离线不采样，保留旧条
+    pingTasks(s).forEach((p) => {
+      const k = s.name + '|' + p.name;
+      if (!pingHist.has(k)) pingHist.set(k, []);
+      const arr = pingHist.get(k);
+      arr.push({ lat: p.latency, loss: p.loss || 0 });
+      while (arr.length > 18) arr.shift();
+    });
+  }
+  function pingPanel(s) {
+    const tasks = pingTasks(s);
+    if (!tasks.length) return '';
+    const rows = tasks.map((p) => {
+      const arr = pingHist.get(s.name + '|' + p.name) || [];
+      let bars = '';
+      for (let i = 0; i < 18 - arr.length; i++) bars += '<i class="empty"></i>';
+      arr.forEach((pt) => {
+        const timeout = pt.lat == null || pt.lat < 0;
+        const h = timeout ? 100 : Math.max(12, Math.min(100, (pt.lat / 300) * 100));
+        const cls = timeout || pt.loss >= 20 ? 'bad' : pt.lat > 200 || pt.loss >= 5 ? 'warn' : '';
+        bars += '<i class="' + cls + '" style="height:' + h.toFixed(0) + '%" title="' +
+          (timeout ? '超时' : Math.round(pt.lat) + 'ms') + ' / 丢包 ' + pt.loss + '%"></i>';
+      });
+      const cur = p.latency == null || p.latency < 0 ? '超时' : Math.round(p.latency) + 'ms';
+      return '<div class="pingrow"><span class="pl">' + K.esc(p.name) + '</span><span class="pingbars">' +
+        bars + '</span><span class="pv">' + cur + '</span></div>';
+    }).join('');
+    return '<div class="pingpanel">' + rows + '</div>';
+  }
+
   K.site().then((s) => {
     $('site').textContent = s.site_name || 'ServerStatus';
     document.title = s.site_name || 'ServerStatus';
@@ -57,7 +100,11 @@
       pings += '<span class="tag ' + cls + '" title="' + K.esc(p.target) + ' 丢包 ' + p.loss + '%">' + K.esc(p.name) + ' ' +
         (p.latency < 0 ? '超时' : Math.round(p.latency) + 'ms') + '</span>';
     });
-    return '<a class="card' + (on ? '' : ' off') + '" href="/node?name=' + encodeURIComponent(s.name) + '">' +
+    // [P0-3] 负载 tint：max(cpu, 内存%, 硬盘%) >90 偏红、>70 偏橙（仅在线）
+    const loadMax = Math.max(s.cpu || 0, mem, hdd);
+    const tint = on && loadMax > 90 ? ' tint-bad' : on && loadMax > 70 ? ' tint-warn' : '';
+    return '<a class="card' + (on ? '' : ' off') + tint + '" href="/node?name=' + encodeURIComponent(s.name) + '">' +
+      '<div class="statusbar"></div>' +
       '<div class="ch">' + K.flag(s.location) + '<span class="name">' + K.esc(s.alias || s.name) + '</span>' +
       (s.type ? '<span class="tag">' + K.esc(s.type) + '</span>' : '') +
       '<span class="dot' + (on ? ' on' : '') + '" title="' + (on ? '在线' : '离线') + '"></span></div>' +
@@ -71,7 +118,8 @@
       '</div>' +
       '<div class="foot">' + (os ? '<span class="tag">' + K.esc(os) + '</span>' : '') +
       (spec ? '<span class="tag">' + K.esc(spec) + '</span>' : '') + K.priceTag(s) + K.expireTag(s) + pings +
-      (s.public_remark ? '<span class="tag" title="备注">' + K.esc(s.public_remark) + '</span>' : '') + '</div></a>';
+      (s.public_remark ? '<span class="tag" title="备注">' + K.esc(s.public_remark) + '</span>' : '') + '</div>' +
+      pingPanel(s) + '</a>';
   }
 
   function render() {
@@ -112,6 +160,7 @@
       const r = await fetch('/json/stats.json', { cache: 'no-store' });
       const j = await r.json();
       data = j.servers || [];
+      data.forEach(pushPing);
       render();
     } catch (e) { /* ignore */ }
   }

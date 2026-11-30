@@ -123,6 +123,14 @@ impl crate::notifier::Notifier for WeChat {
             }
             return Ok(());
         }
+        // [P0-1] 负载/流量告警：特判同 Expire，走 title + render_alert
+        if matches!(*e, Event::LoadAlert | Event::TrafficAlert) {
+            let content = crate::notifier::render_alert(stat);
+            if !content.is_empty() {
+                self.send_notify(format!("{}\n{}", self.config.title, content))?;
+            }
+            return Ok(());
+        }
         render_template(
             self.kind(),
             get_tag(e),
@@ -141,6 +149,7 @@ impl crate::notifier::Notifier for WeChat {
                         });
                 }
             }
+            Event::LoadAlert | Event::TrafficAlert => {}
         })
     }
 }

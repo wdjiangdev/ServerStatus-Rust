@@ -15,6 +15,12 @@ fn default_as_true() -> bool {
 fn default_limit_type() -> String {
     "max".to_string()
 }
+fn default_alert_window() -> u64 {
+    300
+}
+fn default_alert_ratio() -> u64 {
+    80
+}
 fn default_grpc_addr() -> String {
     "0.0.0.0:9394".to_string()
 }
@@ -88,6 +94,24 @@ pub struct Host {
     pub billing: String,
     #[serde(default = "bool::default")]
     pub hidden: bool,
+    // [P0-1] 告警精细化
+    #[serde(default = "u64::default")]
+    pub grace_period_secs: u64,
+    #[serde(default = "f64::default")]
+    pub alert_cpu: f64,
+    #[serde(default = "f64::default")]
+    pub alert_mem: f64,
+    #[serde(default = "f64::default")]
+    pub alert_disk: f64,
+    #[serde(default = "default_alert_window")]
+    pub alert_window_secs: u64,
+    #[serde(default = "default_alert_ratio")]
+    pub alert_ratio: u64,
+    #[serde(default = "default_as_true")]
+    pub traffic_alert: bool,
+    // [P0-2] 到期自动续期：逐节点允许（默认允许，仍受 [expire_notify] 总开关约束）
+    #[serde(default = "default_as_true")]
+    pub auto_renew: bool,
 
     #[serde(skip_serializing, skip_deserializing)]
     pub last_network_in: u64,
@@ -134,6 +158,9 @@ pub struct HostGroup {
     pub remark: String,
     #[serde(default = "bool::default")]
     pub hidden: bool,
+    // [P0-2] 分组注册的节点是否允许到期自动续期（透传给 inst_host）
+    #[serde(default = "default_as_true")]
+    pub auto_renew: bool,
 }
 
 impl HostGroup {
@@ -157,6 +184,15 @@ impl HostGroup {
             // 分组备注是公开口径，进节点的 public_remark
             public_remark: self.remark.clone(),
             hidden: self.hidden,
+            // [P0-1] 告警精细化：分组默认值
+            grace_period_secs: 0,
+            alert_cpu: 0.0,
+            alert_mem: 0.0,
+            alert_disk: 0.0,
+            alert_window_secs: 300,
+            alert_ratio: 80,
+            traffic_alert: true,
+            auto_renew: self.auto_renew,
             ..Default::default()
         }
     }
@@ -230,6 +266,10 @@ pub struct ExpireNotifyConfig {
     pub hour: u32,
     #[serde(default = "default_expire_tpl")]
     pub tpl: String,
+    // [P0-2] 到期自动续期总开关（默认关）：开后，在线且已到期/当天到期的节点
+    // 按 billing 周期自动顺延 expire 并写回配置；逐节点可用 Host.auto_renew 关掉。
+    #[serde(default = "bool::default")]
+    pub auto_renew: bool,
 }
 impl Default for ExpireNotifyConfig {
     fn default() -> Self {
@@ -239,6 +279,7 @@ impl Default for ExpireNotifyConfig {
             overdue_days: 0,
             hour: default_expire_hour(),
             tpl: default_expire_tpl(),
+            auto_renew: false,
         }
     }
 }
@@ -499,6 +540,85 @@ pub fn label_value(labels: &str, key: &str) -> String {
         }
     }
     String::new()
+}
+
+// [P0-2] 计费周期：billing 自由文本 -> 周期长度
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BillingCycle {
+    Months(u32),
+    Days(i64),
+}
+
+pub fn billing_cycle(billing: &str) -> Option<BillingCycle> {
+    let s = billing.trim();
+    if s.is_empty() {
+        return None;
+    }
+    let low = s.to_lowercase();
+    if s == "-1" || low == "once" || s.contains("一次性") {
+        return None;
+    }
+    // 中文周期（含"两年/三年"须在"年"之前判）
+    if s.contains("三年") {
+        return Some(BillingCycle::Months(36));
+    }
+    if s.contains("两年") {
+        return Some(BillingCycle::Months(24));
+    }
+    if s.contains("半年") {
+        return Some(BillingCycle::Months(6));
+    }
+    if s.contains('年') {
+        return Some(BillingCycle::Months(12));
+    }
+    if s.contains('季') {
+        return Some(BillingCycle::Months(3));
+    }
+    if s.contains('月') {
+        return Some(BillingCycle::Months(1));
+    }
+    // 英文周期
+    if low.contains("year") || low.contains("annual") {
+        return Some(BillingCycle::Months(12));
+    }
+    if low.contains("quarter") {
+        return Some(BillingCycle::Months(3));
+    }
+    if low.contains("month") {
+        return Some(BillingCycle::Months(1));
+    }
+    // 纯数字（可带 天/d 后缀）= 按天数，如 "30"、"365天"、"90d"
+    let num: String = s
+        .trim_end_matches(['天', 'd', 'D'])
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    if !num.is_empty() && num.len() == s.trim_end_matches(['天', 'd', 'D']).len() {
+        if let Ok(d) = num.parse::<i64>() {
+            if d > 0 {
+                return Some(BillingCycle::Days(d));
+            }
+        }
+    }
+    None
+}
+
+/// [P0-2] 从 expire 起反复加一个计费周期，直到日期 > today，返回新到期日。
+/// 严重逾期时同样逐周期顺延到未来（基准不回溯跳变，一次只补齐所欠周期）。
+pub fn next_expire(expire: &str, billing: &str, today: chrono::NaiveDate) -> Option<String> {
+    let cycle = billing_cycle(billing)?;
+    let norm = expire.trim().replace(['/', '.'], "-");
+    let mut date = chrono::NaiveDate::parse_from_str(&norm, "%Y-%m-%d").ok()?;
+    for _ in 0..240 {
+        if date > today {
+            return Some(date.format("%Y-%m-%d").to_string());
+        }
+        date = match cycle {
+            BillingCycle::Months(m) => date.checked_add_months(chrono::Months::new(m))?,
+            BillingCycle::Days(d) => date.checked_add_signed(chrono::Duration::days(d))?,
+        };
+    }
+    None
 }
 
 // [komari] 计算距离到期的天数, 支持 2025-01-31 / 2025/01/31 / 2025.01.31

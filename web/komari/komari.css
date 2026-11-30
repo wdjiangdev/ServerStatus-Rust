@@ -27,9 +27,22 @@ input.search { border: 1px solid var(--border); background: var(--card); color: 
 .groups { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
 .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; box-shadow: var(--shadow);
-  display: block; transition: transform .12s, border-color .12s; }
+  display: block; transition: transform .12s, border-color .12s; position: relative; overflow: hidden; }
 .card:hover { border-color: var(--accent); transform: translateY(-1px); }
-.card.off { opacity: .55; }
+/* [P0-3 Mochi Modern] 顶部 4px 状态条：在线绿→玉渐变，离线红 */
+.statusbar { position: absolute; top: 0; left: 0; right: 0; height: 4px;
+  background: linear-gradient(90deg, #22c55e, #14b8a6); }
+.card.off .statusbar { background: linear-gradient(90deg, #ef4444, #dc2626); }
+/* [P0-3] 卡片背景按负载 tint：>70% 偏橙、>90% 偏红 */
+.card.tint-warn { background: linear-gradient(180deg, rgba(245,158,11,.10), rgba(245,158,11,.02)), var(--card); }
+.card.tint-bad { background: linear-gradient(180deg, rgba(239,68,68,.12), rgba(239,68,68,.03)), var(--card); }
+/* [P0-3] 离线卡：3px 红实线边框 + 红渐变底 + 45° 红斜纹 + 红辉光 */
+.card.off { border: 3px solid var(--bad);
+  background:
+    repeating-linear-gradient(45deg, rgba(239,68,68,.07) 0 10px, transparent 10px 20px),
+    linear-gradient(180deg, rgba(239,68,68,.10), transparent 55%),
+    var(--card);
+  box-shadow: 0 0 18px rgba(239,68,68,.35), var(--shadow); }
 .ch { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
 .ch .name { font-weight: 600; font-size: 15px; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .flag { width: 20px; height: 15px; border-radius: 2px; object-fit: cover; }
@@ -44,8 +57,22 @@ input.search { border: 1px solid var(--border); background: var(--card); color: 
 .row .l { width: 40px; color: var(--muted); }
 .row .r { width: 120px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bar { flex: 1; height: 7px; background: var(--bar); border-radius: 99px; overflow: hidden; }
-.bar > i { display: block; height: 100%; border-radius: 99px; background: var(--ok); transition: width .5s; }
-.bar > i.warn { background: var(--warn); } .bar > i.bad { background: var(--bad); }
+/* [P0-3] 进度条四档渐变填充 + 同色辉光：绿(默认)/蓝/琥珀/红 */
+.bar > i { display: block; height: 100%; border-radius: 99px; transition: width .5s;
+  background: linear-gradient(90deg, #16a34a, #22c55e); box-shadow: 0 0 6px rgba(34,197,94,.55); }
+.bar > i.blue { background: linear-gradient(90deg, #2563eb, #3b82f6); box-shadow: 0 0 6px rgba(59,130,246,.55); }
+.bar > i.warn { background: linear-gradient(90deg, #d97706, #f59e0b); box-shadow: 0 0 6px rgba(245,158,11,.55); }
+.bar > i.bad { background: linear-gradient(90deg, #dc2626, #ef4444); box-shadow: 0 0 6px rgba(239,68,68,.55); }
+/* [P0-3] 卡内 Ping 迷你竖条面板：每任务一行，18 根竖条同时表达延迟量级与丢包 */
+.pingpanel { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px; display: grid; gap: 4px; }
+.pingrow { display: flex; align-items: flex-end; gap: 8px; font-size: 11.5px; }
+.pingrow .pl { width: 44px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; }
+.pingrow .pv { width: 52px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; flex: none; }
+.pingbars { flex: 1; display: flex; align-items: flex-end; gap: 2px; height: 22px; }
+.pingbars i { flex: 1; min-width: 3px; border-radius: 2px 2px 0 0; background: var(--ok); }
+.pingbars i.warn { background: var(--warn); }
+.pingbars i.bad { background: var(--bad); }
+.pingbars i.empty { background: var(--bar); height: 18% !important; }
 .kv { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; margin-top: 10px; font-size: 12px; color: var(--muted); }
 .kv b { color: var(--text); font-weight: 500; font-variant-numeric: tabular-nums; }
 .foot { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }

@@ -659,3 +659,53 @@ bundle 文件名没变（main.32884401.js），手机直接用了缓存的旧文
 
 ### 最划算的三件套（如果只做三件）
 1. P0 告警精细化（每节点开关 + 宽限期 + 流量/负载阈值）；2. P0 到期自动续期；3. P1 /dash Mochi 风格卡片升级。前两件是功能缺口，第三件是用户已表态喜欢的视觉，且三件都不碰上游 bundle，风险低。
+
+## P0 三件套（2026-11-30，Biden 交接，待办清单落地）
+
+来源：上方「对标 Komari/Mochi 待办清单」的 P0 三项。实现分工：Pi 起了个头
+（config/notifier/payload 的字段与事件骨架）后三档全限流，按既定规矩由 Trump
+直接补完 stats 核心逻辑、后台表单与 /dash 全部改动并验收。
+
+### P0-1 告警精细化
+- Host 新字段（serde default，老配置直接可读）：grace_period_secs（离线宽限期秒，默认 0）、
+  alert_cpu/alert_mem/alert_disk（百分比阈值，0=关）、alert_window_secs（默认 300）、
+  alert_ratio（默认 80）、traffic_alert（默认开，仍受 notify 总开关约束）。
+- NodeDown 宽限：timer 里离线须超过 offline_threshold + grace 才报 NodeDown（宽限期内
+  不报、不置 disabled）；NodeUp 的间隔判定同样 +grace，过滤短暂抖动。
+- 负载告警：timer 每 10 秒采样在线主机（CPU/内存/磁盘百分比），样本保留窗口时长；
+  样本数≥3 且时间跨度≥窗口 80% 时算超标占比，达到 alert_ratio 才发 LoadAlert，
+  占比回落后自动重新布防（可再报）。文案由 timer 组装进 HostStat.alert_detail
+  （只写在发给 notifier 的克隆上，不进 stat_map 存量条目）。
+- 流量告警：每分钟查一次，月用量（口径同后台 limitCell：max/sum）≥80% 起报，
+  阶梯 step=80+floor((pct-80)/5)*5，每跨一个新阶梯报一次 TrafficAlert，每月重置。
+- Event 加 LoadAlert/TrafficAlert；tgbot/wechat/email 特判走 title+render_alert
+  （同 Expire 模式），webhook scope 加 alert_msg，log 走自身 tpl（host 序列化含 alert_detail）。
+- 后台节点表单加宽限期/三阈值/窗口/占比/流量告警/自动续期字段，节点表状态列加
+  「精细告警」「不自动续期」标记。
+
+### P0-2 到期自动续期
+- 总开关：[expire_notify] auto_renew（默认关）。逐节点 Host.auto_renew（默认允许，
+  分组 HostGroup 同名字段经 inst_host 透传），后台节点表单有勾选，总开关只在原始配置里改。
+- billing_cycle()：识别 两年/三年/半年/年/季/月 与 year/annual/quarter/month，
+  纯数字（可带 天/d）按天数；-1/一次性/once/空 → None 不续。
+  next_expire()：从 expire 起逐周期顺延直到 > 今天（上限 240 次），严重逾期同样
+  逐周期补齐、不跳变基准。
+- timer 每分钟查（不受 expire_notify.enabled 与 hour 门槛限制）：节点未禁用、
+  auto_renew 开、expire_days<=0、billing 可解析、当前在线（latest 在 offline_threshold 内）
+  才续；经 admin::renew_expire 走 apply_config 持久化+热加载；每机每天最多试一次
+  （失败也不当日重试），info 日志记 old→new。
+- 注意：试跑 5 台只有 jpsbank 是付费年付（$25/年付/2027-11-01），其余免费/长期；
+  总开关保持关，部署不开启。
+
+### P0-3 /dash Mochi Modern 风格（只改 web/komari/{index.html,komari.css,common.js}）
+- 顶部状态条：卡片内顶部 4px 条（.statusbar 绝对定位），在线绿→玉渐变
+  linear-gradient(90deg,#22c55e,#14b8a6)，离线红渐变。
+- 负载 tint：card 按 max(cpu,内存%,硬盘%) 加 tint-warn（>70 橙）/tint-bad（>90 红）背景叠加。
+- 离线卡：去掉旧 opacity .55，改 3px 红实线边框 + 45° 红斜纹 + 红渐变底 + 红辉光 box-shadow。
+- 进度条四档：K.lvl 改 <=50 绿、<=70 蓝、<=90 琥珀、>90 红；CSS 四档均为渐变填充+同色辉光。
+- 卡内 Ping 面板：客户端内存维护每主机每任务最近 18 个采样（load 每 2 秒 push，在线才采），
+  每任务一行 18 根迷你竖条：高度=延迟/300ms（超时满格红），颜色按丢包/延迟分档
+  （loss>=20 或超时红、lat>200 或 loss>=5 琥珀、其余绿），title 带 lat/loss。
+  任务来源：三网（show_latency 关时不列）+ ping_results。原 .foot 的 ping 徽章保留。
+
+### 部署记录（2026-11-30，待填）

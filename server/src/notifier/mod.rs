@@ -21,6 +21,9 @@ pub enum Event {
     Custom,
     // [komari] 到期提醒
     Expire,
+    // [P0-1] 负载告警 / 流量告警
+    LoadAlert,
+    TrafficAlert,
 }
 
 fn get_tag(e: &Event) -> &'static str {
@@ -29,6 +32,8 @@ fn get_tag(e: &Event) -> &'static str {
         Event::NodeDown => "NodeDown",
         Event::Custom => "Custom",
         Event::Expire => "Expire",
+        Event::LoadAlert => "LoadAlert",
+        Event::TrafficAlert => "TrafficAlert",
     }
 }
 
@@ -45,6 +50,11 @@ pub fn render_expire(stat: &HostStat) -> String {
         true,
     )
     .unwrap_or_default()
+}
+
+// [P0-1] 负载/流量告警文案：直接取 alert_detail（由 timer 线程按规则组装）
+pub fn render_alert(stat: &HostStat) -> String {
+    stat.alert_detail.clone()
 }
 
 pub trait Notifier {

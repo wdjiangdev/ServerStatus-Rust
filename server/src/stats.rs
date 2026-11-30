@@ -357,7 +357,10 @@ impl StatsMgr {
                                     .read()
                                     .map(|c| c.offline_threshold)
                                     .unwrap_or(30);
-                                if stat_t.notify && (pre_stat.latest_ts + offline_threshold < stat_t.latest_ts) {
+                                // [P0-1] 上线判定同样加宽限期：离线时长须超过
+                                // offline_threshold + grace 才算真下过线，避免抖动误报上线
+                                let grace = info.grace_period_secs;
+                                if stat_t.notify && (pre_stat.latest_ts + offline_threshold + grace < stat_t.latest_ts) {
                                     notify_up = true;
                                 }
                             }
@@ -394,6 +397,17 @@ impl StatsMgr {
                 .as_secs();
             let mut expire_notified: HashMap<String, String> = HashMap::new();
             let mut latest_expire_check_ts = 0_u64;
+            // [P0-1] 告警精细化状态
+            let mut offline_since: HashMap<String, u64> = HashMap::new(); // name -> 首次离线时刻
+            use std::collections::{VecDeque, HashSet};
+            let mut load_samples: HashMap<String, VecDeque<(u64, bool)>> = HashMap::new(); // name -> (ts, breached)
+            let mut load_triggered: HashSet<String> = HashSet::new(); // 已触发负载告警的主机
+            let mut traffic_notified: HashMap<String, (String, u32)> = HashMap::new(); // name -> (YYYY-MM, max_step_reported)
+            let mut latest_load_sample_ts = 0_u64;
+            let mut latest_traffic_check_ts = 0_u64;
+            // [P0-2] 到期自动续期状态
+            let mut renew_tried: HashMap<String, String> = HashMap::new(); // name -> 已尝试日期
+            let mut latest_renew_check_ts = 0_u64;
             move || loop {
                 thread::sleep(Duration::from_millis(500));
 
@@ -433,6 +447,12 @@ impl StatsMgr {
                         sm.retain(|_, o| o.gid.is_empty() || o.latest_ts + group_gc >= now);
                     }
                 }
+
+                // [P0-1/P0-2] 本轮主机配置快照（宽限期/阈值/续期开关都从这里读）
+                let hosts_cfg: HashMap<String, Host> = hosts_map
+                    .lock()
+                    .map(|m| m.clone())
+                    .unwrap_or_default();
 
                 if let Ok(mut host_stat_map) = stat_map.lock() {
                     for (_, stat) in host_stat_map.iter_mut() {
@@ -485,12 +505,22 @@ impl StatsMgr {
                             }
 
                             // determine notify event (o is dropped after this block)
+                            // [P0-1] NodeDown 加宽限期：离线须超过 offline_threshold + grace
+                            // 才报；宽限期内不报也不置 disabled。grace 按主机从 hosts_cfg 读。
                             if o.notify && latest_notify_ts + notify_interval < now {
                                 if o.online4 || o.online6 {
                                     Some(Event::Custom)
                                 } else {
-                                    o.disabled = true;
-                                    Some(Event::NodeDown)
+                                    let grace = hosts_cfg
+                                        .get(&o.name)
+                                        .map(|h| h.grace_period_secs)
+                                        .unwrap_or(0);
+                                    if now >= o.latest_ts + offline_threshold + grace {
+                                        o.disabled = true;
+                                        Some(Event::NodeDown)
+                                    } else {
+                                        None
+                                    }
                                 }
                             } else {
                                 None
@@ -591,6 +621,190 @@ impl StatsMgr {
                             }
                             info!("expire notify => {} {} days", h.name, days);
                             notifier_tx.send((Event::Expire, Arc::new(st)));
+                        }
+                    }
+                }
+
+                // [P0-1] 负载阈值告警：每 10 秒采样一次在线主机，窗口内超标
+                // 样本占比达到 alert_ratio 才触发；占比回落后自动重新布防。
+                if latest_load_sample_ts + 10 <= now {
+                    latest_load_sample_ts = now;
+                    for stat in &resp.servers {
+                        let Some(h) = hosts_cfg.get(&stat.name) else {
+                            continue;
+                        };
+                        if stat.disabled || !stat.notify || !(stat.online4 || stat.online6) {
+                            continue;
+                        }
+                        if h.alert_cpu <= 0.0 && h.alert_mem <= 0.0 && h.alert_disk <= 0.0 {
+                            load_samples.remove(&stat.name);
+                            load_triggered.remove(&stat.name);
+                            continue;
+                        }
+                        let mem_pct = if stat.memory_total > 0 {
+                            stat.memory_used as f64 * 100.0 / stat.memory_total as f64
+                        } else {
+                            0.0
+                        };
+                        let disk_pct = if stat.hdd_total > 0 {
+                            stat.hdd_used as f64 * 100.0 / stat.hdd_total as f64
+                        } else {
+                            0.0
+                        };
+                        let breached = (h.alert_cpu > 0.0 && stat.cpu > h.alert_cpu)
+                            || (h.alert_mem > 0.0 && mem_pct > h.alert_mem)
+                            || (h.alert_disk > 0.0 && disk_pct > h.alert_disk);
+                        let window = h.alert_window_secs.max(10);
+                        let dq = load_samples.entry(stat.name.clone()).or_default();
+                        dq.push_back((now, breached));
+                        while let Some((ts, _)) = dq.front() {
+                            if *ts + window < now {
+                                dq.pop_front();
+                            } else {
+                                break;
+                            }
+                        }
+                        if dq.len() >= 3 {
+                            let span = dq.back().unwrap().0 - dq.front().unwrap().0;
+                            if span as f64 >= window as f64 * 0.8 {
+                                let total = dq.len() as f64;
+                                let bad = dq.iter().filter(|(_, b)| *b).count() as f64;
+                                let ratio_pct = bad * 100.0 / total;
+                                if ratio_pct >= h.alert_ratio as f64 {
+                                    if load_triggered.insert(stat.name.clone()) {
+                                        let th = |v: f64| {
+                                            if v > 0.0 {
+                                                format!("（阈值 {v:.0}%）")
+                                            } else {
+                                                String::new()
+                                            }
+                                        };
+                                        let mut st = (**stat).clone();
+                                        st.alert_detail = format!(
+                                            "⚠️ {} {} 负载告警：CPU {:.1}%{}，内存 {:.1}%{}，磁盘 {:.1}%{}（窗口 {}s 内超标占比 {:.0}%，达到 {}% 才报）",
+                                            st.location,
+                                            if st.alias.is_empty() { st.name.clone() } else { st.alias.clone() },
+                                            st.cpu,
+                                            th(h.alert_cpu),
+                                            mem_pct,
+                                            th(h.alert_mem),
+                                            disk_pct,
+                                            th(h.alert_disk),
+                                            window,
+                                            ratio_pct,
+                                            h.alert_ratio,
+                                        );
+                                        info!("load alert => {} ratio {:.0}%", st.name, ratio_pct);
+                                        notifier_tx.send((Event::LoadAlert, Arc::new(st)));
+                                    }
+                                } else {
+                                    load_triggered.remove(&stat.name);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // [P0-1] 流量超限告警：每分钟查一次，月用量 >=80% 起报，
+                // 之后每跨 +5% 阶梯再报一次（每月重置阶梯记录）。
+                if latest_traffic_check_ts + 60 <= now {
+                    latest_traffic_check_ts = now;
+                    let month_key = Local::now().format("%Y-%m").to_string();
+                    for stat in &resp.servers {
+                        let Some(h) = hosts_cfg.get(&stat.name) else {
+                            continue;
+                        };
+                        if stat.disabled
+                            || !stat.notify
+                            || !h.traffic_alert
+                            || h.traffic_limit == 0
+                            || !(stat.online4 || stat.online6)
+                        {
+                            continue;
+                        }
+                        let used_in = stat.network_in.saturating_sub(stat.last_network_in);
+                        let used_out = stat.network_out.saturating_sub(stat.last_network_out);
+                        let used = if h.traffic_limit_type == "sum" {
+                            used_in + used_out
+                        } else {
+                            used_in.max(used_out)
+                        };
+                        let pct = used as f64 * 100.0 / h.traffic_limit as f64;
+                        if pct < 80.0 {
+                            continue;
+                        }
+                        let step = 80 + ((pct - 80.0) / 5.0).floor() as u32 * 5;
+                        let already = traffic_notified
+                            .get(&stat.name)
+                            .map(|(m, s)| if *m == month_key { *s } else { 0 })
+                            .unwrap_or(0);
+                        if step > already {
+                            traffic_notified
+                                .insert(stat.name.clone(), (month_key.clone(), step));
+                            let mut st = (**stat).clone();
+                            st.alert_detail = format!(
+                                "📊 {} {} 流量告警：本月已用 {:.2} GiB / 上限 {:.2} GiB（{:.1}%，{} 计量），已跨过 {}% 阶梯",
+                                st.location,
+                                if st.alias.is_empty() { st.name.clone() } else { st.alias.clone() },
+                                used as f64 / 1073741824.0,
+                                h.traffic_limit as f64 / 1073741824.0,
+                                pct,
+                                h.traffic_limit_type,
+                                step,
+                            );
+                            info!("traffic alert => {} {:.1}% step {}", st.name, pct, step);
+                            notifier_tx.send((Event::TrafficAlert, Arc::new(st)));
+                        }
+                    }
+                }
+
+                // [P0-2] 到期自动续期：每分钟查一次（不受 expire_notify.enabled
+                // 与 hour 门槛限制，只受总开关 auto_renew 约束）。条件：逐节点
+                // auto_renew 开、未禁用、已到期/当天到期、billing 可解析、节点
+                // 当前在线。动作经 admin::renew_expire 持久化+热加载（此处不持锁）。
+                if expire_cfg.auto_renew && latest_renew_check_ts + 60 <= now {
+                    latest_renew_check_ts = now;
+                    let today_str = Local::now().format("%Y-%m-%d").to_string();
+                    let today = Local::now().date_naive();
+                    let hosts: Vec<Host> = hosts_map
+                        .lock()
+                        .map(|hm| hm.values().cloned().collect())
+                        .unwrap_or_default();
+                    let stats: HashMap<String, Arc<HostStat>> =
+                        stat_map.lock().map(|m| m.clone()).unwrap_or_default();
+                    for h in hosts {
+                        if h.disabled || !h.auto_renew || h.expire.is_empty() {
+                            continue;
+                        }
+                        if renew_tried.get(&h.name).is_some_and(|d| d.eq(&today_str)) {
+                            continue;
+                        }
+                        let Some(days) = crate::config::expire_days(&h.expire) else {
+                            continue;
+                        };
+                        if days > 0 {
+                            continue;
+                        }
+                        let online = stats
+                            .get(&h.name)
+                            .map(|s| {
+                                (s.online4 || s.online6)
+                                    && s.latest_ts + offline_threshold >= now
+                            })
+                            .unwrap_or(false);
+                        if !online {
+                            continue;
+                        }
+                        let Some(new_expire) =
+                            crate::config::next_expire(&h.expire, &h.billing, today)
+                        else {
+                            continue;
+                        };
+                        renew_tried.insert(h.name.clone(), today_str.clone());
+                        if crate::admin::renew_expire(&h.name, &new_expire) {
+                            info!("auto renew => {} {} -> {}", h.name, h.expire, new_expire);
+                        } else {
+                            warn!("auto renew failed => {}", h.name);
                         }
                     }
                 }
