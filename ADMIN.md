@@ -752,3 +752,12 @@ bundle 文件名没变（main.32884401.js），手机直接用了缓存的旧文
   真站验收：5/5 在线；/api/admin/expire-notify 返回 auto_renew=false
   （生产总开关保持关）；notify/site/ping-tasks 新接口均通；/admin 含
   到期总开关等新表单；/classic 含「卡片面板」入口；日志无 panic。
+
+## 追加两件（2026-11-30 15:00/15:02，用户群里提）
+- 后台机器排序：节点表表头可点排序——名字/分组/位置/类型/月上限（按已用
+  占比）/账单（按到期日），再点反序，表头带 ▲▼，选择存 localStorage 保持。
+- 首页进后台闪登录框：根因是 /admin 页初始 HTML 里登录卡默认可见、面板
+  display:none，要等 body 末尾脚本读到 sessionStorage token 才切换，解析
+  期间先把登录框画出来就成了「临时跳转的界面」。修法：<head> 内联脚本在
+  首帧前给 <html> 打 authed 类，CSS 据此直接显示面板、隐藏登录框；token
+  失效时 loadAll 失败走既有 logout 回登录页。不是多了一道校验，纯渲染时序。

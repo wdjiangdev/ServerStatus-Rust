@@ -4,6 +4,8 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>SSR 后台管理 - ServerStatus-Rust</title>
+<script>/* 防闪烁：带有效 token 进来时在首帧前就切到面板，别先闪一下登录框 */
+try{ if(sessionStorage.getItem('ssr_token')) document.documentElement.classList.add('authed'); }catch(e){}</script>
 <style>
   *{box-sizing:border-box}
   body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;max-width:1180px;margin:0 auto;padding:16px 20px;color:#1f2937;background:#f3f4f6}
@@ -18,6 +20,8 @@
   th,td{padding:8px 8px;text-align:left;white-space:nowrap;border-bottom:1px solid #e5e7eb}
   td button{padding:5px 9px;font-size:13px}
   th{background:#f9fafb;font-weight:600;color:#6b7280;font-size:12px}
+  th.sortable{cursor:pointer;user-select:none}
+  th.sortable:hover{color:#2563eb}
   td.wrap{white-space:normal;min-width:140px}
   .table-wrap{overflow-x:auto;margin-top:8px}
   code{background:#f3f4f6;padding:2px 5px;border-radius:4px;word-break:break-all}
@@ -25,6 +29,8 @@
   .card{background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:16px;margin-top:12px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
   .muted{color:#6b7280;font-size:13px}
   #app{display:none}
+  html.authed #app{display:block}
+  html.authed #login{display:none}
   #login{max-width:380px;margin:60px auto}
   .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
   .form-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:12px}
@@ -120,7 +126,8 @@
     <p class="muted">点“编辑”把一行填进表单再保存；改 name 字段就是改名（不能含空格或 /，也不能撞上另一台主机的名——后台统计按 name 索引）。改名不影响客户端：登录凭 uuid，不用改 -u、不用重启。名字只用 name 一个（原 alias 展示名已下线，存量值保留在配置里、首页照常优先显示 alias，没有 alias 时显示 name）。删节点不会删它的历史曲线，stats.json 里旧数据 60 秒后随保存刷新。月上限按月流起始日重置；流量告警开时月用量到 80% 起、每再涨 5% 报一次。负载告警：窗口内超标样本占比达到设定值才报，短暂抖动不报；离线宽限期是在全局下线判定之外再等多少秒才报下线。隐藏的节点不在首页和 stats.json 里显示，后台仍可见。到期提醒与到期自动续期总开关都在「告警」页里改。</p>
     <div class="row" id="groupTabs"></div>
     <div class="row"><input id="h-search" placeholder="Find the server…（名字 / 别名 / 位置 / 分组 / IP）" style="flex:1;min-width:220px" oninput="hostSearch=this.value.trim().toLowerCase();renderHosts()" /> <button class="primary" onclick="addHost()">+ Add</button></div>
-    <div class="table-wrap"><table><thead><tr><th>uuid</th><th>名字</th><th>版本</th><th>分组</th><th>位置</th><th>IP</th><th>类型</th><th>月上限</th><th>账单</th><th>备注</th><th>标签</th><th>告警/禁用</th><th>操作</th></tr></thead><tbody id="hosts"></tbody></table></div>
+    <div class="table-wrap"><table><thead><tr><th>uuid</th><th class="sortable" data-sort="name" onclick="sortHostsBy('name')">名字</th><th>版本</th><th class="sortable" data-sort="group" onclick="sortHostsBy('group')">分组</th><th class="sortable" data-sort="location" onclick="sortHostsBy('location')">位置</th><th>IP</th><th class="sortable" data-sort="type" onclick="sortHostsBy('type')">类型</th><th class="sortable" data-sort="traffic" onclick="sortHostsBy('traffic')">月上限</th><th class="sortable" data-sort="expire" onclick="sortHostsBy('expire')">账单</th><th>备注</th><th>标签</th><th>告警/禁用</th><th>操作</th></tr></thead><tbody id="hosts"></tbody></table></div>
+    <p class="muted">点表头可排序：名字 / 分组 / 位置 / 类型 / 月上限（按已用占比）/ 账单（按到期日）；再点一次反序，排序选择会记住。</p>
     <p class="status" id="st-hosts"></p>
   </section>
 
@@ -393,9 +400,39 @@ function expireCell(x){
   if(isNaN(d)) return esc(x.expire);
   return esc(x.expire) + (d<0 ? ' 已过期'+(-d)+'天' : d===0 ? ' 今天到期' : ' 剩'+d+'天');
 }
+// [排序] 点表头排序：key 存 localStorage，刷新/重进保持；dir 1=升序 -1=降序
+let hostSort = (()=>{ try{ return JSON.parse(localStorage.getItem('ssr_host_sort')||'null') || {key:'',dir:1}; }catch(e){ return {key:'',dir:1}; } })();
+function sortHostsBy(key){
+  if(hostSort.key===key) hostSort.dir = -hostSort.dir; else hostSort = {key, dir:1};
+  try{ localStorage.setItem('ssr_host_sort', JSON.stringify(hostSort)); }catch(e){}
+  renderHosts();
+}
+function trafficPct(x){
+  const lim = Number(x.traffic_limit)||0; if(lim<=0) return -1;
+  const st = statsByName[x.name];
+  const used = st ? (Number(st.network_in||0)+Number(st.network_out||0)) : 0;
+  return used/lim;
+}
+function applyHostSort(list){
+  if(!hostSort.key) return list;
+  const k = hostSort.key, dir = hostSort.dir;
+  const val = (x)=>{
+    if(k==='expire'){ const t = Date.parse((x.expire||'').replace(/[/.]/g,'-')); return isNaN(t) ? Infinity : t; }
+    if(k==='traffic') return trafficPct(x);
+    return String(x[k]||'').toLowerCase();
+  };
+  return [...list].sort((a,b)=>{ const va=val(a), vb=val(b); return (va<vb?-1:va>vb?1:0)*dir; });
+}
+function markSortHeads(){
+  document.querySelectorAll('th.sortable').forEach(th=>{
+    const base = th.dataset.label || (th.dataset.label = th.textContent.replace(/[▲▼]\s*/g,''));
+    th.textContent = base + (hostSort.key===th.dataset.sort ? (hostSort.dir>0 ? ' ▲' : ' ▼') : '');
+  });
+}
 function renderHosts(){
+  markSortHeads();
   const q = hostSearch;
-  const list = hosts.filter(h=>(!adminGroup || (adminGroup==='__none__' ? !h.group : h.group===adminGroup)) && (!q || [h.name,h.alias,h.location,h.group,h.ip,h.ipv6].join(' ').toLowerCase().includes(q)));
+  const list = applyHostSort(hosts.filter(h=>(!adminGroup || (adminGroup==='__none__' ? !h.group : h.group===adminGroup)) && (!q || [h.name,h.alias,h.location,h.group,h.ip,h.ipv6].join(' ').toLowerCase().includes(q))));
   document.getElementById('hosts').innerHTML = list.map(x=>{
     const remark = [x.public_remark?('公开：'+esc(x.public_remark)+(x.show_remark===false?'（首页不显示）':'')):'', x.remark?('私密：'+esc(x.remark)):''].filter(Boolean).join('<br>');
     const bill = (x.price ? esc(x.price)+(x.billing ? '/'+esc(x.billing) : '') : '免费') + '<br><span class="muted">' + (x.expire ? expireCell(x) : '长期') + '</span>';
