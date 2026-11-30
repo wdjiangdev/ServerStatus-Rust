@@ -21,15 +21,37 @@ UW_CAP_DEF = (
     'function uwCap(e,t,n){var u="sum"===e.traffic_limit_type?t+n:Math.max(t,n),'
     'p=e.traffic_limit>0?Math.round(100*u/e.traffic_limit):0;'
     'return (0,Be.jsxs)(Be.Fragment,{children:[uw(e,t,n),'
-    'e.traffic_limit>0&&(e.online4||e.online6)&&(0,Be.jsx)("div",{style:{fontSize:"11px",'
-    'color:p>=100?"#f87171":"#9ca3af",textAlign:"center"},'
-    'children:Kb(u,1,e.si?1:0)+"/"+Kb(e.traffic_limit,1,e.si?1:0)+" · "+p+"%"})]})}'
+    # [2026-11-30 晚] 上限行也拆两行（已用/上限、百分比各一行），跟 uw 的
+    # 上下行数值一起收窄月流量列（原来整列被这一行 95px+ 撑宽）。
+    'e.traffic_limit>0&&(e.online4||e.online6)&&(0,Be.jsxs)("div",{style:{fontSize:"11px",'
+    'color:p>=100?"#f87171":"#9ca3af",textAlign:"center",lineHeight:"1.4"},'
+    'children:[(0,Be.jsx)("div",{children:Kb(u,1,e.si?1:0)+"/"+Kb(e.traffic_limit,1,e.si?1:0)}),'
+    '(0,Be.jsx)("div",{children:p+"%"})]})]})}'
+)
+
+# [2026-11-30 晚] uw 改上下行：月流量/网络/总流量三列原来是「in | out」横排
+# （inline-grid），整表被这三列撑宽、左侧还溢出。改成 ↓in / ↑out 上下两行，
+# 每列宽约减半。dw（展开行用的 "/" 形式）不动。
+UW_ORIG = (
+    'function uw(e,t,n){return t<0&&(t=0),n<0&&(n=0),e.online4||e.online6?'
+    '(0,Be.jsxs)("div",{className:"inline-grid grid-cols-11 items-center space-x-1",'
+    'children:[(0,Be.jsx)("div",{className:"col-span-5 min-w-min text-right",'
+    'children:Kb(t,1,e.si?1:0)}),(0,Be.jsx)("div",{children:"|"}),'
+    '(0,Be.jsx)("div",{className:"col-span-5 min-w-min text-left",'
+    'children:Kb(n,1,e.si?1:0)})]}):(0,Be.jsx)("div",{children:"-"})}'
+)
+UW_STACKED = (
+    'function uw(e,t,n){return t<0&&(t=0),n<0&&(n=0),e.online4||e.online6?'
+    '(0,Be.jsxs)("div",{style:{display:"flex",flexDirection:"column",lineHeight:"1.4"},'
+    'children:[(0,Be.jsx)("div",{children:"\\u2193"+Kb(t,1,e.si?1:0)}),'
+    '(0,Be.jsx)("div",{children:"\\u2191"+Kb(n,1,e.si?1:0)})]}):'
+    '(0,Be.jsx)("div",{children:"-"})}'
 )
 
 # 注意：公开备注 + 自由标签（labels 里不带 = 的段，如“500 Mbps”）的显示位置：
-# 2026-11-29 曾从名字格去掉；2026-11-30 先按用户反馈加回名字格（原补丁 #12）；
-# 同日晚用户看 Komari 截图改口径——不放节点名里，跟价格放一起。现由 PE_CELL_DEF
-# 在价格/到期格里渲染（备注小字 + 标签粉色 chip），名字格不放。
+# 2026-11-29 曾从名字格去掉；2026-11-30 先加回名字格（原补丁 #12）、又移到
+# 价格格（peCell）；同日晚用户看真站截图定案：单起一列「备注」（RM_CELL_DEF
+# 的 rmCell，价格列右边），备注小字 + 标签粉色 chip。名字格、价格格都不放。
 LATENCY_LINE = (
     '(e.online4||e.online6)&&e.show_latency!==false&&(0,Be.jsx)("div",{style:{fontSize:"11px",color:"#6b7280"},'
     'children:["\\u5ef6\\u8fdf \\u8054"+Math.round(e.time_10010)+" \\u7535"'
@@ -54,18 +76,23 @@ PE_CELL_DEF = (
     'if(e.expire_days<=7)c="#f87171";else if(e.expire_days<=15)c="#fb923c"}'
     'return (0,Be.jsxs)("div",{style:{display:"flex",flexDirection:"column"},children:['
     '(0,Be.jsx)("div",{style:{whiteSpace:"nowrap"},children:p}),'
-    '(0,Be.jsx)("div",{style:{fontSize:"11px",color:c,whiteSpace:"nowrap"},children:x}),'
-    # [2026-11-30 晚] 公开备注 + 自由标签从名字格移到价格格（对标 Komari：
-    # 标签粉色 chip 跟在价格/到期一起）。名字格不再放这两样（原补丁 #12 已撤）。
-    'e.public_remark&&(0,Be.jsx)("div",{style:{fontSize:"11px",color:"#6b7280",'
-    'whiteSpace:"nowrap"},children:e.public_remark}),'
-    '(function(){var t=(e.labels||"").split(";").map(function(s){return s.trim()})'
+    '(0,Be.jsx)("div",{style:{fontSize:"11px",color:c,whiteSpace:"nowrap"},children:x})]})}'
+)
+
+# [2026-11-30 晚] 独立「备注」列（用户看真站截图后定的）：公开备注 + 自由标签
+# 不再塞进价格格，单起一列放价格列右边。备注小字一行、标签粉色 chip 一行，
+# 两样都没有显示 "-"。曾放过名字格（原 #12）和价格格（上一版 peCell），均撤。
+RM_CELL_DEF = (
+    'function rmCell(e){var t=(e.labels||"").split(";").map(function(s){return s.trim()})'
     '.filter(function(s){return s&&s.indexOf("=")<0});'
-    'return t.length?(0,Be.jsx)("div",{style:{marginTop:"2px"},children:'
-    '(0,Be.jsx)("span",{style:{background:"#fce7f3",color:"#be185d",'
+    'if(!e.public_remark&&!t.length)return (0,Be.jsx)("div",{children:"-"});'
+    'return (0,Be.jsxs)("div",{style:{display:"flex",flexDirection:"column",'
+    'alignItems:"center",gap:"2px"},children:['
+    'e.public_remark?(0,Be.jsx)("div",{style:{fontSize:"11px",color:"#6b7280",'
+    'whiteSpace:"nowrap"},children:e.public_remark}):null,'
+    't.length?(0,Be.jsx)("span",{style:{background:"#fce7f3",color:"#be185d",'
     'borderRadius:"999px",padding:"0 6px",fontSize:"11px",whiteSpace:"nowrap"},'
-    'children:t.join(" \\u00b7 ")})}):null})()'
-    ']})}'
+    'children:t.join(" \\u00b7 ")}):null]})}'
 )
 
 # 表头锚点：硬盘 th + 最右侧三网 th（\u 转义是文件里的字面形态）
@@ -77,6 +104,7 @@ HDD_TH_XL_TH = (
 HDD_TH_XL_TH_NEW = (
     '(0,Be.jsx)("th",{children:"\\u786c\\u76d8"}),'
     '(0,Be.jsx)("th",{className:"hidden w-44 lg:table-cell",children:"\\u4ef7\\u683c/\\u5230\\u671f"}),'
+    '(0,Be.jsx)("th",{className:"hidden lg:table-cell",children:"\\u5907\\u6ce8"}),'
     '(0,Be.jsx)("th",{className:"hidden w-44 pr-5 pl-3 xl:table-cell",'
     'children:"\\u8054\\u901a | \\u7535\\u4fe1 | \\u79fb\\u52a8"})'
 )
@@ -89,6 +117,7 @@ HDD_TD_XL_TD = (
 HDD_TD_XL_TD_NEW = (
     '(0,Be.jsx)("td",{className:"w-24 pl-2 pr-px lg:pr-0",children:qb(e,"hdd")}),'
     '(0,Be.jsx)("td",{className:"hidden w-44 lg:table-cell",children:peCell(e)}),'
+    '(0,Be.jsx)("td",{className:"hidden lg:table-cell",children:rmCell(e)}),'
     '(0,Be.jsx)("td",{className:"hidden w-44 pr-2 pl-2 xl:table-cell",children:Yb(e)})'
 )
 
@@ -121,7 +150,11 @@ PATCHES = [
     ),
     # 7. 价格/到期列（对标 Mochi detailed 的 Price 列）：先插 peCell 定义，
     # 再在表头和行里各插一列（硬盘列之后，三网列之前；桌面 lg+ 可见）
-    ("function uw(e,t,n){", PE_CELL_DEF + "function uw(e,t,n){"),
+    ("function uw(e,t,n){", PE_CELL_DEF + RM_CELL_DEF + "function uw(e,t,n){"),
+    # 7b. uw 上下行（收窄流量三列）：整段替换原 uw 定义。必须排在 #1/#7
+    # 之后（它们往 uw 前插了定义，但锚点 "function uw(e,t,n){" 仍在；
+    # 本锚点是 uw 的完整原文，UW_CAP_DEF/PE_CELL_DEF 里都不含它）。
+    (UW_ORIG, UW_STACKED),
     (HDD_TH_XL_TH, HDD_TH_XL_TH_NEW),
     (HDD_TD_XL_TD, HDD_TD_XL_TD_NEW),
     # 8. 手机最右侧延迟列：上游用 hidden … xl:table-cell 只在 ≥1280px 显示，
@@ -168,6 +201,8 @@ PATCHES = [
      '(0,Be.jsx)("th",{className:"w-44 pr-5 pl-3",children:window.__ssrLang==="en"?"Unicom | Telecom | Mobile":"\\u8054\\u901a | \\u7535\\u4fe1 | \\u79fb\\u52a8"})'),
     ('(0,Be.jsx)("th",{className:"hidden w-44 lg:table-cell",children:"\\u4ef7\\u683c/\\u5230\\u671f"})',
      '(0,Be.jsx)("th",{className:"hidden w-44 lg:table-cell",children:window.__ssrLang==="en"?"Price / Expiry":"\\u4ef7\\u683c/\\u5230\\u671f"})'),
+    ('(0,Be.jsx)("th",{className:"hidden lg:table-cell",children:"\\u5907\\u6ce8"})',
+     '(0,Be.jsx)("th",{className:"hidden lg:table-cell",children:window.__ssrLang==="en"?"Remark":"\\u5907\\u6ce8"})'),
     ('children:"\\u8d1f\\u8f7d:"',
      'children:window.__ssrLang==="en"?"Load:":"\\u8d1f\\u8f7d:"'),
     ('children:"\\u5185\\u5b58:"',
