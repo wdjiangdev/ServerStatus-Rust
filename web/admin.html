@@ -109,7 +109,7 @@
       <button class="primary" onclick="saveHost()">保存节点（新增或修改）</button>
       <button onclick="clearHostForm()">清空表单</button>
     </div>
-    <p class="muted">点“编辑”把一行填进表单再保存；改名不支持，删了重建。删节点不会删它的历史曲线，stats.json 里旧数据 60 秒后随保存刷新。月上限按月流起始日重置，超限只显示、不告警。隐藏的节点不在首页和 stats.json 里显示，后台仍可见。到期提醒默认关闭，在「原始配置」里开。</p>
+    <p class="muted">点“编辑”把一行填进表单再保存；改 name 字段就是改名（不能重名、不能含空格或 /）。改完名要去那台机器上把客户端的登录名（-u）改成新名字并重启，否则它用旧名字登录不上、会掉线；只改首页显示的名字不用动 name，改 alias 就行。删节点不会删它的历史曲线，stats.json 里旧数据 60 秒后随保存刷新。月上限按月流起始日重置，超限只显示、不告警。隐藏的节点不在首页和 stats.json 里显示，后台仍可见。到期提醒默认关闭，在「原始配置」里开。</p>
     <div class="row" id="groupTabs"></div>
     <div class="row"><input id="h-search" placeholder="Find the server…（名字 / 别名 / 位置 / 分组 / IP）" style="flex:1;min-width:220px" oninput="hostSearch=this.value.trim().toLowerCase();renderHosts()" /> <button class="primary" onclick="addHost()">+ Add</button></div>
     <div class="table-wrap"><table><thead><tr><th>名字</th><th>版本</th><th>分组</th><th>位置</th><th>IP</th><th>类型</th><th>月上限</th><th>账单</th><th>备注</th><th>标签</th><th>告警/禁用</th><th>操作</th></tr></thead><tbody id="hosts"></tbody></table></div>
@@ -214,6 +214,7 @@
 <script>
 let token = sessionStorage.getItem('ssr_token') || '';
 let hosts = [], groups = [];
+let editingName = null; // 点“编辑”后正在改的那台旧名；改 name 字段就是改名（PUT 到旧名）
 let adminGroup = ''; // ''=全部，'__none__'=未分组，其余=分组名
 let hostSearch = ''; // 节点列表搜索框（名字/别名/位置/分组/IP 子串匹配）
 let statsByName = {}; // name -> {monthIn, monthOut}，取自公开 stats.json
@@ -351,9 +352,10 @@ function hostForm(){
 async function saveHost(){
   const f = hostForm();
   if(!f.name){ setStatus('st-hosts', '先填 name', false); return; }
-  const exists = hosts.some(h=>h.name===f.name);
   try{
-    if(exists) await api('/api/admin/hosts/'+encodeURIComponent(f.name), {method:'PUT', body: JSON.stringify(f)});
+    // 正在编辑旧主机（editingName 有值）时一律 PUT 到旧名：name 字段改了就是改名；
+    // 否则是新建（POST）。点“清空表单”会清掉 editingName。
+    if(editingName) await api('/api/admin/hosts/'+encodeURIComponent(editingName), {method:'PUT', body: JSON.stringify(f)});
     else await api('/api/admin/hosts', {method:'POST', body: JSON.stringify(f)});
     clearHostForm(); await loadAll();
     setStatus('st-hosts', '已保存 ' + f.name, true);
@@ -361,6 +363,7 @@ async function saveHost(){
 }
 function editHost(name){
   const x = hosts.find(h=>h.name===name); if(!x) return;
+  editingName = name;
   document.getElementById('h-name').value=x.name; document.getElementById('h-pass').value='';
   document.getElementById('h-alias').value=x.alias||''; document.getElementById('h-loc').value=x.location||'';
   document.getElementById('h-type').value=x.type||''; document.getElementById('h-labels').value=x.labels||'';
@@ -383,6 +386,7 @@ async function delHost(name, btn){
   if(btn){ setStatus('st-hosts', '再点一次确认删除 '+name+'（已上报的历史还在 stats.json 里，客户端要重装才换密码）', false); confirmBtn(btn, go); } else go();
 }
 function clearHostForm(){
+  editingName = null;
   for(const id of ['h-name','h-pass','h-alias','h-loc','h-type','h-labels','h-group','h-remark','h-public-remark','h-expire','h-price','h-billing']) document.getElementById(id).value='';
   document.getElementById('h-limit').value=0; document.getElementById('h-limit-type').value='max';
   document.getElementById('h-month').value=1; document.getElementById('h-notify').checked=true; document.getElementById('h-disabled').checked=false;

@@ -321,17 +321,31 @@ pub async fn update_host(
     Path(name): Path<String>,
     Json(input): Json<HostInput>,
 ) -> Response {
-    if name != input.name && !input.name.trim().is_empty() {
-        // Renaming a host would orphan its stats.json history; refuse.
-        return err(
-            StatusCode::BAD_REQUEST,
-            "renaming a host is not supported (delete + create instead)",
-        );
+    // 改名：路径里的 name 是旧名，body 里的 name 是新名。校验：新名不能
+    // 为空、不能含空格或 /、不能撞上另一台主机的名。注意改名只改后台
+    // 配置，客户端仍用旧名登录——那台机器的客户端须同步改启动参数
+    //（-u 新名）并重启，否则掉线。
+    let new_name = input.name.trim().to_string();
+    if new_name.is_empty() {
+        return err(StatusCode::BAD_REQUEST, "name 不能为空");
+    }
+    if new_name.contains(|c: char| c.is_whitespace() || c == '/') {
+        return err(StatusCode::BAD_REQUEST, "name 不能含空格或 /");
+    }
+    {
+        let cfg = crate::config_snapshot();
+        if new_name != name && cfg.hosts.iter().any(|h| h.name == new_name) {
+            return err(
+                StatusCode::BAD_REQUEST,
+                &format!("name `{new_name}` 已存在"),
+            );
+        }
     }
     match apply_config(|cfg| {
         let Some(h) = cfg.hosts.iter_mut().find(|h| h.name == name) else {
             return Err(format!("host `{name}` not found"));
         };
+        h.name = new_name;
         if !input.password.is_empty() {
             h.password = input.password;
         }
