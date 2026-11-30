@@ -75,10 +75,10 @@
       <button data-sec="sec-groups" onclick="showSection('sec-groups')">动态分组</button>
       <button data-sec="sec-notify" onclick="showSection('sec-notify')">告警</button>
       <button data-sec="sec-ping" onclick="showSection('sec-ping')">探测目标</button>
-      <button onclick="openInstallDialog()">安装命令</button>
       <button data-sec="sec-raw" onclick="showSection('sec-raw')">原始配置</button>
       <button data-sec="sec-tls" onclick="showSection('sec-tls')">HTTPS 证书</button>
       <button data-sec="sec-account" onclick="showSection('sec-account')">账号安全</button>
+      <button data-sec="sec-site" onclick="showSection('sec-site')">站点设置</button>
     </nav>
     <main>
   <section id="sec-hosts" class="card">
@@ -198,6 +198,15 @@
     <div class="row"><button class="primary" onclick="saveAccount()">保存账号密码</button><span class="status" id="st-account"></span></div>
     <p class="muted">改账号或密码都要先填当前密码。新密码至少 6 位。保存后所有已登录的会话立刻失效，页面自动回首页；再进后台要用新账号密码重新登录，不用重启服务端。</p>
   </section>
+
+  <section id="sec-site" class="card" hidden>
+    <h2>站点设置</h2>
+    <div class="form-grid">
+      <div class="field"><label>首页标题</label><input id="s-name" placeholder="留空 = SERVER MONITORING"></div>
+    </div>
+    <div class="row"><button class="primary" onclick="saveSite()">保存站点设置</button><span class="status" id="st-site"></span></div>
+    <p class="muted">首页左上角的大标题。留空恢复默认 SERVER MONITORING；保存后刷新首页就生效，不用重启服务端。</p>
+  </section>
     </main>
   </div>
 </div>
@@ -279,6 +288,7 @@ async function loadAll(){
   try{ await loadRaw(); }catch(e){ /* 旧版服务端没有该接口时不阻塞其余加载 */ }
   try{ await loadTls(); }catch(e){ /* 旧版服务端没有该接口时不阻塞其余加载 */ }
   try{ await loadAccount(); }catch(e){ /* 旧版服务端没有该接口时不阻塞其余加载 */ }
+  try{ await loadSite(); }catch(e){ /* 旧版服务端没有该接口时不阻塞其余加载 */ }
   renderHosts();
   renderGroupTabs();
   document.getElementById('groups').innerHTML = groups.map(x=>`<tr><td>${esc(x.gid)}</td><td>${esc(x.location)}</td><td>${esc(x.type)}</td><td>${esc(x.expire||'')}</td><td>${esc(x.price||'')}</td><td>${esc(x.remark||'')}</td><td><button onclick='delGroup(${JSON.stringify(x.gid)}, this)'>删除</button></td></tr>`).join('');
@@ -457,6 +467,17 @@ async function saveAccount(){
     setStatus('st-account', (j.message || '已保存') + '，正在回首页…', true);
     setTimeout(()=>{ location.href = '/'; }, 1200);
   }catch(e){ setStatus('st-account', '保存失败：'+e.message, false); }
+}
+// 站点设置：首页标题（留空 = 默认 SERVER MONITORING）。
+async function loadSite(){
+  const j = await api('/api/admin/site');
+  document.getElementById('s-name').value = j.site_name || '';
+}
+async function saveSite(){
+  try{
+    const j = await api('/api/admin/site', {method:'PUT', body: JSON.stringify({site_name: document.getElementById('s-name').value})});
+    setStatus('st-site', j.message || '已保存', true);
+  }catch(e){ setStatus('st-site', '保存失败：'+e.message, false); }
 }
 async function loadRaw(){
   const j = await api('/api/admin/raw-config');

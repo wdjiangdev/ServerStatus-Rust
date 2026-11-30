@@ -46,6 +46,7 @@ pub async fn get_site_info() -> Json<Value> {
     let cfg = crate::config_snapshot();
     Json(json!({
         "site_name": if cfg.site_name.is_empty() { "ServerStatus" } else { cfg.site_name.as_str() },
+        "site_title": if cfg.site_name.is_empty() { "SERVER MONITORING" } else { cfg.site_name.as_str() },
         "web_theme": cfg.web_theme,
         "history": {
             "enabled": cfg.history.enabled,

@@ -276,9 +276,12 @@ impl StatsMgr {
                         stat_t.hidden = info.hidden;
 
                         // !group
-                        if !info.alias.is_empty() {
-                            stat_t.alias = info.alias.clone();
-                        }
+                        // 后台 alias 为准：填了就用填的，清空了就显示 name，不再沿用客户端上报的 alias。
+                        stat_t.alias = if info.alias.is_empty() {
+                            stat_t.name.clone()
+                        } else {
+                            info.alias.clone()
+                        };
 
                         info.latest_ts = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
                         stat_t.latest_ts = info.latest_ts;

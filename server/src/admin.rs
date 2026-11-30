@@ -286,6 +286,36 @@ pub async fn update_account(
     }
 }
 
+// GET/PUT /api/admin/site — 首页标题（config site_name）。留空 = 默认
+// SERVER MONITORING；保存即生效，首页下次加载就用新标题，不用重启。
+#[derive(Deserialize)]
+pub struct SiteInput {
+    #[serde(default)]
+    pub site_name: String,
+}
+
+pub async fn get_site(_claims: Claims) -> Json<Value> {
+    let cfg = crate::config_snapshot();
+    Json(json!({
+        "code": 0,
+        "site_name": cfg.site_name,
+    }))
+}
+
+pub async fn update_site(
+    _claims: Claims,
+    Json(input): Json<SiteInput>,
+) -> Response {
+    let name = input.site_name.trim().to_string();
+    match apply_config(|next| {
+        next.site_name = name;
+        Ok(())
+    }) {
+        Ok(_) => Json(json!({ "code": 0, "message": "已保存，首页标题已更新" })).into_response(),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, &e),
+    }
+}
+
 pub async fn update_host(
     _claims: Claims,
     Path(name): Path<String>,
@@ -305,9 +335,8 @@ pub async fn update_host(
         if !input.password.is_empty() {
             h.password = input.password;
         }
-        if !input.alias.is_empty() {
-            h.alias = input.alias;
-        }
+        // alias 为空 = 清掉（首页改显示 name）；只有 password 为空才保留旧值。
+        h.alias = input.alias.clone();
         h.location = input.location;
         h.r#type = input.host_type;
         h.monthstart = input.monthstart;

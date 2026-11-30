@@ -358,9 +358,10 @@ impl Config {
         self.hosts_map = HashMap::new();
         for (idx, host) in self.hosts.iter_mut().enumerate() {
             host.pos = idx;
-            if host.alias.is_empty() {
-                host.alias = host.name.clone();
-            }
+            // 注意：alias 为空时不要在这里填成 name——空 alias 就是“没别名”，
+            // 首页/统计层按 name 显示（stats.rs 补齐 + 后台 alias 为准）。
+            // 之前这里会把清空的 alias 又写回 name，导致后台“去掉 alias 保存”
+            // 在首页上看不出变化。
             if host.monthstart < 1 || host.monthstart > 31 {
                 host.monthstart = 1;
             }

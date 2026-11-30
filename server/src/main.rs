@@ -132,6 +132,7 @@ fn create_app_router() -> Router {
             "/api/admin/account",
             get(admin::get_account).put(admin::update_account),
         )
+        .route("/api/admin/site", get(admin::get_site).put(admin::update_site))
         .route("/api/admin/install", get(admin::install_cmd))
         .route("/api/admin/{path}", get(http::admin_api))
         .route("/detail", get(http::get_detail))
