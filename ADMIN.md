@@ -547,3 +547,7 @@ bundle 文件名没变（main.32884401.js），手机直接用了缓存的旧文
 ### 部署记录（2026-11-30 10:01）
 - 构建：服务端 release `639dcc142117f1dc6720aa568797243298ccb75a7c36a4b8e4babcee324c8018`（一次部署同时含两项：账号密码 08d5f55 + 安装二合一 e6cc3f4；?v 未变，首页 bundle 没动）。
 - 部署与验证（2026-11-30 10:01）：备份 `/opt/ssr-trial/stat_server.bak-20261130-1001`；5/5 在线。账号往返验证 10 项全过（脚本在 greensbank 本地读 .admin_pass，不打印密码）：原账号登录、GET 账号、错当前密码 401、改账号+密码成功、旧账号密码 401、新账号密码登录成功、旧 token 调接口 403、改回原账号密码、原账号重新登录、GET 账号回到 admin。安装验证：线上 /api/admin/install?name=jpsbank 返回 install_sh（bash -c "$(curl …" 形式）+ direct_cmd；/i 脚本里含 fork 发布地址；线上 /admin 含新标记、旧 sec-install/genInstall 已无。预览截图：安装对话框（jpsbank 已选、选项与新建主机行齐全）、账号安全区。
+
+### 跟进修正（2026-11-30 10:17）
+- 改账号保存后跳回首页：saveAccount 原来 `location.href = '/admin'`（登录卡片），用户说应该回主界面，改成 `location.href = '/'`，提示文案同步改成「正在回首页…」。部署 `8f758fce4094023d2c2571d62622b62771705973acba499b0e97c51c1466804e`（备份 `/opt/ssr-trial/stat_server.bak-20261130-1017`），线上 /admin 已含新跳转，5/5 在线。
+- 安装对话框主机下拉框只显示一个名字：原来选项是 `name (alias)` 两个名，现只显示 alias（没填别名时显示 name）；下拉框的 value 仍是 name，生成的命令不受影响（客户端用 `-u name` 登录）。部署同上，线上已验，预览截图里下拉框显示「SG-arm01」。
