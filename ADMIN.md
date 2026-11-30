@@ -528,3 +528,22 @@ bundle 文件名没变（main.32884401.js），手机直接用了缓存的旧文
 - 构建：服务端 release `5b9d03b4a769bb5ed82c1b754317eee2dd5af67d2ebd0ce81341b8244ddeb309`（第二次部署；第一次 b72eaf7c… 的英文 uptime 列还显示中文 "4 天"，补丁 #11 修好重发）；?v=13 → ?v=14（bundle 有改动）。
 - 部署与验证（2026-11-29 22:20）：备份 `/opt/ssr-trial/stat_server.bak-20261129-2220`；首页 ?v=14、33 处语言条件、主题/语言按钮都在；5/5 在线。预览截图（本地真数据）：深色+英文桌面（表头/Uptime/4 days/337 days left 全英文）、深色+英文手机（展开行英文标签）、浅色+中文手机（默认未变）。
 - 注意：价格格里的 "年付" 是后台填的数据原文（jpsbank 的 billing 字段），切英文也不翻译；要英文得去后台把 billing 改成 Annual。/node 与 /admin 这次没动。
+
+## 后台改账号密码 + 安装命令二合一（2026-11-30 上午）
+
+### 改账号密码（GET/PUT /api/admin/account，/admin 侧边栏「账号安全」）
+- 前端：侧边栏新分区 sec-account，表单为账号（进页时从服务端读入）+ 当前密码（必填，验身份）+ 新密码（留空只改账号）+ 确认新密码；新密码至少 6 位。保存成功后清掉本地 token、跳回登录页。
+- 后端：update_account 先拿当前密码对 live config 做 admin_auth，错了 401「当前密码不对」，不改任何东西；通过后 apply_config 写 admin_user/admin_pass（持久化 + 热加载），**同时把 jwt_secret 轮换成新 UUID**——新登录立即用新账号密码，之前发出的所有 token 当场失效，不用重启。
+- 关键改动在 jwt.rs：原来 `KEYS` 是 Lazy 静态，只在第一次用时从配置读一次密钥——改配置里的 jwt_secret 轮换了也影响不到它。现改成每次用都从 live config 现算 `keys()`（from_secret 只是存字节，开销可忽略），轮换才真正生效。admin.rs 顶部注释已同步改掉（原来写着「admin 凭证不可改，改了要重启」）。
+- 注意：RT_ADMIN_USER/RT_ADMIN_PASS/RT_JWT_SECRET 环境变量只在配置值为空时兜底；已保存的非空值优先，重启也不丢。
+
+### 安装命令二合一（节点页「安装」直接弹窗，不再跳转）
+- 节点列表每行的「安装」按钮原来调 openInstall：切到安装命令区 + 预选主机 + 生成——用户说不要跳转。现直接调 openInstallDialog(name)，原地弹出 Komari 式安装对话框。
+- 侧边栏「安装命令」也不再切区，同样直接开对话框（无参时默认选中第一台）。
+- 对话框吸纳了旧安装命令区的全部功能：标题行多了主机下拉框（d-host-sel，带别名，切了自动按该主机的 type/loc 预填并重新生成）；底部多了「新主机名 + 创建主机并生成命令」（d-new-name/createDlgHost，密码自动生成，建完自动选中新主机并生成）；另补了一行提示「新机器上只跑上面那条 install_sh」。
+- 旧安装命令区（sec-install）整个删掉：genInstall/copyInstall/createAndGenInstall/openInstall、i-host/i-proto/i-base/i-cm/i-ct/i-cu、installOut、st-install、lastInstall 全部清理，loadAll 里填 i-host 的那行也删了。注意：旧区下拉框支持的分组安装（g:）随之没了入口——对话框是按主机来的（与 Komari 一致），/api/admin/install 的 ?gid= 参数还在，要用可走接口。
+- 预览截图里的「生成失败：HTTP 404」只是本地预览服务器没有 /api/admin/install 接口，线上接口实测正常。
+
+### 部署记录（2026-11-30 10:01）
+- 构建：服务端 release `639dcc142117f1dc6720aa568797243298ccb75a7c36a4b8e4babcee324c8018`（一次部署同时含两项：账号密码 08d5f55 + 安装二合一 e6cc3f4；?v 未变，首页 bundle 没动）。
+- 部署与验证（2026-11-30 10:01）：备份 `/opt/ssr-trial/stat_server.bak-20261130-1001`；5/5 在线。账号往返验证 10 项全过（脚本在 greensbank 本地读 .admin_pass，不打印密码）：原账号登录、GET 账号、错当前密码 401、改账号+密码成功、旧账号密码 401、新账号密码登录成功、旧 token 调接口 403、改回原账号密码、原账号重新登录、GET 账号回到 admin。安装验证：线上 /api/admin/install?name=jpsbank 返回 install_sh（bash -c "$(curl …" 形式）+ direct_cmd；/i 脚本里含 fork 发布地址；线上 /admin 含新标记、旧 sec-install/genInstall 已无。预览截图：安装对话框（jpsbank 已选、选项与新建主机行齐全）、账号安全区。
