@@ -78,6 +78,7 @@
       <button data-sec="sec-install" onclick="showSection('sec-install')">安装命令</button>
       <button data-sec="sec-raw" onclick="showSection('sec-raw')">原始配置</button>
       <button data-sec="sec-tls" onclick="showSection('sec-tls')">HTTPS 证书</button>
+      <button data-sec="sec-account" onclick="showSection('sec-account')">账号安全</button>
     </nav>
     <main>
   <section id="sec-hosts" class="card">
@@ -209,6 +210,17 @@
     <p class="muted">只给浏览器用：同一套页面在 HTTPS 端口上也提供一份，自签证书浏览器会报不安全、点继续即可。HTTP 8080 不受影响，客户端继续走 HTTP 上报，不用重装。保存时服务端会校验证书和私钥能不能加载；改动需重启服务端才生效。</p>
     <p class="status" id="st-tls"></p>
   </section>
+  <section id="sec-account" class="card" hidden>
+    <h2>账号安全</h2>
+    <div class="form-grid">
+      <div class="field"><label>账号</label><input id="a-user" autocomplete="username"></div>
+      <div class="field"><label>当前密码</label><input id="a-current" type="password" autocomplete="current-password"></div>
+      <div class="field"><label>新密码（留空只改账号）</label><input id="a-new" type="password" autocomplete="new-password"></div>
+      <div class="field"><label>确认新密码</label><input id="a-confirm" type="password" autocomplete="new-password"></div>
+    </div>
+    <div class="row"><button class="primary" onclick="saveAccount()">保存账号密码</button><span class="status" id="st-account"></span></div>
+    <p class="muted">改账号或密码都要先填当前密码。新密码至少 6 位。保存后所有已登录的会话立刻失效，需要用新账号密码重新登录；不用重启服务端。</p>
+  </section>
     </main>
   </div>
 </div>
@@ -290,6 +302,7 @@ async function loadAll(){
   }catch(e){ statsByName = {}; }
   try{ await loadRaw(); }catch(e){ /* 旧版服务端没有该接口时不阻塞其余加载 */ }
   try{ await loadTls(); }catch(e){ /* 旧版服务端没有该接口时不阻塞其余加载 */ }
+  try{ await loadAccount(); }catch(e){ /* 旧版服务端没有该接口时不阻塞其余加载 */ }
   renderHosts();
   renderGroupTabs();
   document.getElementById('groups').innerHTML = groups.map(x=>`<tr><td>${esc(x.gid)}</td><td>${esc(x.location)}</td><td>${esc(x.type)}</td><td>${esc(x.expire||'')}</td><td>${esc(x.price||'')}</td><td>${esc(x.remark||'')}</td><td><button onclick='delGroup(${JSON.stringify(x.gid)}, this)'>删除</button></td></tr>`).join('');
@@ -448,6 +461,28 @@ async function saveTls(){
     const j = await api('/api/admin/tls', {method:'PUT', body: JSON.stringify(body)});
     setStatus('st-tls', j.message || '已保存', true);
   }catch(e){ setStatus('st-tls', '保存失败：'+e.message, false); }
+}
+// 账号安全：用户名从服务端读（密码永不下发）；改账号/密码都要验当前密码。
+// 保存后 JWT 密钥已轮换，当前 token 立刻失效，清掉后回登录页。
+async function loadAccount(){
+  const j = await api('/api/admin/account');
+  document.getElementById('a-user').value = j.username || '';
+}
+async function saveAccount(){
+  const user = document.getElementById('a-user').value.trim();
+  const cur = document.getElementById('a-current').value;
+  const nw = document.getElementById('a-new').value;
+  const cf = document.getElementById('a-confirm').value;
+  if(!user){ setStatus('st-account', '账号不能为空', false); return; }
+  if(!cur){ setStatus('st-account', '请填当前密码', false); return; }
+  if(nw && nw !== cf){ setStatus('st-account', '两次新密码不一致', false); return; }
+  if(nw && nw.length < 6){ setStatus('st-account', '新密码至少 6 位', false); return; }
+  try{
+    const j = await api('/api/admin/account', {method:'PUT', body: JSON.stringify({username:user, current_password:cur, new_password:nw})});
+    token = ''; sessionStorage.removeItem('ssr_token');
+    setStatus('st-account', (j.message || '已保存') + '，正在跳到登录页…', true);
+    setTimeout(()=>{ location.href = '/admin'; }, 1200);
+  }catch(e){ setStatus('st-account', '保存失败：'+e.message, false); }
 }
 async function genInstall(){
   const sel=document.getElementById('i-host').value;

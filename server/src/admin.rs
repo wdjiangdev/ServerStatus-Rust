@@ -9,9 +9,12 @@
 //!   - offline_threshold / notify_interval / group_gc: timer threads read
 //!     them from the live config each tick.
 //!
-//! Listen address, gRPC TLS and admin credentials are NOT editable here:
-//! changing them needs a restart (and changing admin credentials would
-//! invalidate existing JWTs).
+//! Listen address and gRPC TLS are NOT editable here: changing them needs
+//! a restart. Admin credentials ARE editable here (GET/PUT
+//! /api/admin/account): they are checked against the live config, so a
+//! change applies to new logins at once without a restart, and the JWT
+//! secret is rotated at the same time so every token issued before the
+//! change stops working immediately.
 
 use axum::{
     extract::{Path, Query},
@@ -221,6 +224,65 @@ pub async fn create_host(
         )
             .into_response(),
         Err(e) => err(StatusCode::BAD_REQUEST, &e),
+    }
+}
+
+/// Admin account: read the current username (the password is never
+/// returned). Changing the username and/or password requires the current
+/// password. The new credentials apply to new logins at once (no
+/// restart: auth checks the live config), and the JWT secret is rotated
+/// in the same save so every token issued before the change stops
+/// working immediately, including the caller's own.
+#[derive(Deserialize)]
+pub struct AccountInput {
+    #[serde(default)]
+    pub username: String,
+    pub current_password: String,
+    #[serde(default)]
+    pub new_password: String,
+}
+
+pub async fn get_account(_claims: Claims) -> Json<Value> {
+    let cfg = crate::config_snapshot();
+    Json(json!({
+        "code": 0,
+        "username": cfg.admin_user.clone().unwrap_or_default(),
+    }))
+}
+
+pub async fn update_account(
+    _claims: Claims,
+    Json(input): Json<AccountInput>,
+) -> Response {
+    let cfg = crate::config_snapshot();
+    let cur_user = cfg.admin_user.clone().unwrap_or_default();
+    if !cfg.admin_auth(&cur_user, &input.current_password) {
+        return err(StatusCode::UNAUTHORIZED, "当前密码不对");
+    }
+    let username = input.username.trim().to_string();
+    if username.is_empty() {
+        return err(StatusCode::BAD_REQUEST, "账号不能为空");
+    }
+    let new_password = input.new_password.trim().to_string();
+    if !new_password.is_empty() && new_password.len() < 6 {
+        return err(StatusCode::BAD_REQUEST, "新密码至少 6 位");
+    }
+    if username == cur_user && new_password.is_empty() {
+        return Json(json!({ "code": 0, "message": "没有改动" })).into_response();
+    }
+    match apply_config(|next| {
+        next.admin_user = Some(username);
+        if !new_password.is_empty() {
+            next.admin_pass = Some(new_password);
+        }
+        next.jwt_secret = Some(Uuid::new_v4().to_string());
+        Ok(())
+    }) {
+        Ok(_) => Json(
+            json!({ "code": 0, "message": "已保存，旧登录全部失效，请重新登录" }),
+        )
+        .into_response(),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, &e),
     }
 }
 

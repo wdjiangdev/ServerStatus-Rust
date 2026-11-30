@@ -128,6 +128,10 @@ fn create_app_router() -> Router {
             get(admin::get_ping_targets).put(admin::update_ping_targets),
         )
         .route("/api/admin/tls", get(admin::get_tls).put(admin::update_tls))
+        .route(
+            "/api/admin/account",
+            get(admin::get_account).put(admin::update_account),
+        )
         .route("/api/admin/install", get(admin::install_cmd))
         .route("/api/admin/{path}", get(http::admin_api))
         .route("/detail", get(http::get_detail))

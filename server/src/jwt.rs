@@ -9,7 +9,6 @@ use axum_extra::{
     TypedHeader,
 };
 use jsonwebtoken::{decode, encode, DecodingKey, EncodingKey, Header, Validation};
-use once_cell::sync::Lazy;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::fmt::Display;
@@ -17,10 +16,21 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::config_snapshot;
 
-pub static KEYS: Lazy<Keys> = Lazy::new(|| {
-    let cfg = config_snapshot();
-    Keys::new(cfg.jwt_secret.as_ref().unwrap().as_bytes())
-});
+/// JWT keys are built fresh from the live config on every use (cheap:
+/// from_secret just stores the bytes). This matters because the admin
+/// account endpoint rotates jwt_secret when the password changes, which
+/// must invalidate every token issued before the change at once. A
+/// once-initialized static would keep signing/verifying with the old
+/// secret until restart.
+fn keys() -> Keys {
+    Keys::new(
+        config_snapshot()
+            .jwt_secret
+            .as_deref()
+            .unwrap_or("")
+            .as_bytes(),
+    )
+}
 
 pub async fn authorize(Json(payload): Json<AuthPayload>) -> Result<Json<AuthBody>, AuthError> {
     if payload.username.is_empty() || payload.password.is_empty() {
@@ -42,7 +52,7 @@ pub async fn authorize(Json(payload): Json<AuthPayload>) -> Result<Json<AuthBody
         exp: usize::try_from(SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs()).unwrap_or(usize::MAX) + 7 * 24 * 3600,
     };
     // Create the authorization token
-    let token = encode(&Header::default(), &claims, &KEYS.encoding).map_err(|_| AuthError::TokenCreation)?;
+    let token = encode(&Header::default(), &claims, &keys().encoding).map_err(|_| AuthError::TokenCreation)?;
 
     // Send the authorized token
     Ok(Json(AuthBody::new(token)))
@@ -117,7 +127,7 @@ where
             .await
             .map_err(|_| AuthError::InvalidToken)?;
         // Decode the user data
-        let token_data = decode::<Claims>(bearer.token(), &KEYS.decoding, &Validation::default())
+        let token_data = decode::<Claims>(bearer.token(), &keys().decoding, &Validation::default())
             .map_err(|_| AuthError::InvalidToken)?;
 
         Ok(token_data.claims)
