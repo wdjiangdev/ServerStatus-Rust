@@ -805,3 +805,14 @@ bundle 文件名没变（main.32884401.js），手机直接用了缓存的旧文
   曲线 history.json 都按 name 索引（config.rs uuid_map 只做登录翻名），
   两台同名会把统计与历史合并成一行；要真支持重名须把统计层全改按 uuid
   索引（大改），本次不做，口径在报错与表单提示里写明。
+
+## 首页铺宽 + 备注/标签移价格列（2026-11-30 晚，用户看 Komari 截图）
+- 铺宽：.ssr-wrap 80rem→110rem；React 表格容器（container + max-w-7xl 双上限）
+  在 index.html 里用 #root 作用域覆盖到 110rem，并给 #root table 加
+  width:100%（原表按内容宽只有约 1630px）。1920 视口实测表宽 1760 与
+  chrome 对齐。卡片视图 wrap 同步变宽。
+- 公开备注 + 自由标签：撤补丁 #12（名字格注入），并入 PE_CELL_DEF 的
+  peCell：价格/到期下方加备注小字 + 自由标签粉色 chip（#fce7f3/#be185d，
+  对标 Komari 价格列的 tag）。坑：IIFE 里 `t.length && ...` 在无标签时
+  会渲染出 "0"，须写三元 `t.length ? ... : null`。
+- bundle 缓存戳升 ?v=16；补丁数 42→41。

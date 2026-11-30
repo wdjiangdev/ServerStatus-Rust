@@ -13,7 +13,7 @@
     <link rel="apple-touch-icon" href="/logo192.svg" />
     <link rel="manifest" href="/manifest.json" />
     <title>SERVER MONITORING</title>
-    <script defer="defer" src="/static/js/main.32884401.js?v=15"></script>
+    <script defer="defer" src="/static/js/main.32884401.js?v=16"></script>
     <link href="/static/css/main.479df68b.css" rel="stylesheet">
     <style>
       /* Mochi 风格首页 chrome（fork 自写，见 ADMIN.md）：顶栏、统计卡片、网速图、搜索、分组、总数。
@@ -34,7 +34,12 @@
       html[data-theme="dark"] #ssr-group-seg{background:#334155;}
       html[data-theme="dark"] #ssr-group-seg button{color:#cbd5e1;}
       html[data-theme="dark"] #ssr-group-seg button.on{background:#1e293b;color:#f1f5f9;}
-      .ssr-wrap{max-width:80rem;margin:0 auto;padding:0 16px;}
+      .ssr-wrap{max-width:110rem;margin:0 auto;padding:0 16px;}
+      /* [铺宽 2026-11-30] 首页对标 Komari 的宽幅：bundle 表格容器自带
+         max-w-7xl(80rem)/container 断点上限，在 #root 内一并放宽到 110rem */
+      #root .max-w-7xl{max-width:110rem;}
+      #root .container{max-width:110rem;}
+      #root table{width:100%;}
       .ssr-head{display:flex;align-items:baseline;gap:10px;padding:20px 0 4px;flex-wrap:wrap;}
       .ssr-head h1{font-size:28px;font-weight:800;margin:0;letter-spacing:.5px;}
       .ssr-head .sp{flex:1;}
