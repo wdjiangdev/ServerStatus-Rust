@@ -103,8 +103,10 @@ pub struct HostInput {
     pub name: String,
     #[serde(default)]
     pub password: String,
+    // [面板化] alias 已从后台表单下线（name/alias 二选一，留 name）：不传 = 不动，
+    // 新建时默认 alias=name，老客户端/脚本显式传了仍照收。
     #[serde(default)]
-    pub alias: String,
+    pub alias: Option<String>,
     #[serde(default)]
     pub location: String,
     #[serde(default, rename = "type")]
@@ -230,11 +232,10 @@ pub async fn create_host(
         password,
         // [komari] 新主机直接发固定 uuid，客户端用它登录，改名不影响客户端
         uuid: Uuid::new_v4().to_string(),
-        alias: if input.alias.is_empty() {
-            name.clone()
-        } else {
-            input.alias
-        },
+        alias: input
+            .alias
+            .filter(|a| !a.is_empty())
+            .unwrap_or_else(|| name.clone()),
         location: input.location,
         r#type: input.host_type,
         monthstart: input.monthstart,
@@ -343,6 +344,15 @@ pub async fn update_account(
 pub struct SiteInput {
     #[serde(default)]
     pub site_name: String,
+    // [面板化] 首页主题与历史记录设置：原先只能在原始配置里改
+    #[serde(default)]
+    pub web_theme: Option<String>,
+    #[serde(default)]
+    pub history_enabled: Option<bool>,
+    #[serde(default)]
+    pub history_interval: Option<u64>,
+    #[serde(default)]
+    pub history_retention_hours: Option<u64>,
 }
 
 pub async fn get_site(_claims: Claims) -> Json<Value> {
@@ -350,6 +360,10 @@ pub async fn get_site(_claims: Claims) -> Json<Value> {
     Json(json!({
         "code": 0,
         "site_name": cfg.site_name,
+        "web_theme": cfg.web_theme,
+        "history_enabled": cfg.history.enabled,
+        "history_interval": cfg.history.interval,
+        "history_retention_hours": cfg.history.retention_hours,
     }))
 }
 
@@ -358,8 +372,30 @@ pub async fn update_site(
     Json(input): Json<SiteInput>,
 ) -> Response {
     let name = input.site_name.trim().to_string();
+    if let Some(t) = &input.web_theme {
+        if t != "default" && t != "komari" {
+            return err(StatusCode::BAD_REQUEST, "web_theme 只能是 default 或 komari");
+        }
+    }
+    if let Some(i) = input.history_interval {
+        if i < 10 {
+            return err(StatusCode::BAD_REQUEST, "历史采样间隔最小 10 秒");
+        }
+    }
     match apply_config(|next| {
         next.site_name = name;
+        if let Some(t) = input.web_theme {
+            next.web_theme = t;
+        }
+        if let Some(v) = input.history_enabled {
+            next.history.enabled = v;
+        }
+        if let Some(v) = input.history_interval {
+            next.history.interval = v;
+        }
+        if let Some(v) = input.history_retention_hours {
+            next.history.retention_hours = v;
+        }
         Ok(())
     }) {
         Ok(_) => Json(json!({ "code": 0, "message": "已保存，首页标题已更新" })).into_response(),
@@ -400,8 +436,10 @@ pub async fn update_host(
         if !input.password.is_empty() {
             h.password = input.password;
         }
-        // alias 为空 = 清掉（首页改显示 name）；只有 password 为空才保留旧值。
-        h.alias = input.alias.clone();
+        // [面板化] alias 不传 = 保留旧值（面板已无此字段）；显式传了才改。
+        if let Some(a) = &input.alias {
+            h.alias = a.clone();
+        }
         h.location = input.location;
         h.r#type = input.host_type;
         h.monthstart = input.monthstart;
@@ -564,6 +602,23 @@ pub struct NotifyView {
     pub tgbot_bot_token: String,
     pub tgbot_chat_id: String,
     pub tgbot_title: String,
+    // [面板化] 微信/邮件/日志/webhook 基础字段（模板 tpl 不进面板，保留原值）
+    pub wechat_enabled: bool,
+    pub wechat_corp_id: String,
+    pub wechat_corp_secret: String,
+    pub wechat_agent_id: String,
+    pub wechat_title: String,
+    pub email_enabled: bool,
+    pub email_server: String,
+    pub email_username: String,
+    pub email_password: String,
+    pub email_to: String,
+    pub email_subject: String,
+    pub email_title: String,
+    pub log_enabled: bool,
+    pub log_dir: String,
+    pub webhook_enabled: bool,
+    pub webhook_receivers: usize,
 }
 
 #[derive(Debug, Deserialize)]
@@ -580,20 +635,70 @@ pub struct NotifyInput {
     pub tgbot_chat_id: Option<String>,
     #[serde(default)]
     pub tgbot_title: Option<String>,
+    #[serde(default)]
+    pub wechat_enabled: Option<bool>,
+    #[serde(default)]
+    pub wechat_corp_id: Option<String>,
+    #[serde(default)]
+    pub wechat_corp_secret: Option<String>,
+    #[serde(default)]
+    pub wechat_agent_id: Option<String>,
+    #[serde(default)]
+    pub wechat_title: Option<String>,
+    #[serde(default)]
+    pub email_enabled: Option<bool>,
+    #[serde(default)]
+    pub email_server: Option<String>,
+    #[serde(default)]
+    pub email_username: Option<String>,
+    #[serde(default)]
+    pub email_password: Option<String>,
+    #[serde(default)]
+    pub email_to: Option<String>,
+    #[serde(default)]
+    pub email_subject: Option<String>,
+    #[serde(default)]
+    pub email_title: Option<String>,
+    #[serde(default)]
+    pub log_enabled: Option<bool>,
+    #[serde(default)]
+    pub log_dir: Option<String>,
+    #[serde(default)]
+    pub webhook_enabled: Option<bool>,
+}
+
+fn notify_view(cfg: &crate::config::Config) -> NotifyView {
+    NotifyView {
+        notify_interval: cfg.notify_interval,
+        offline_threshold: cfg.offline_threshold,
+        tgbot_enabled: cfg.tgbot.enabled,
+        tgbot_bot_token: cfg.tgbot.bot_token.clone(),
+        tgbot_chat_id: cfg.tgbot.chat_id.clone(),
+        tgbot_title: cfg.tgbot.title.clone(),
+        wechat_enabled: cfg.wechat.enabled,
+        wechat_corp_id: cfg.wechat.corp_id.clone(),
+        wechat_corp_secret: cfg.wechat.corp_secret.clone(),
+        wechat_agent_id: cfg.wechat.agent_id.clone(),
+        wechat_title: cfg.wechat.title.clone(),
+        email_enabled: cfg.email.enabled,
+        email_server: cfg.email.server.clone(),
+        email_username: cfg.email.username.clone(),
+        email_password: cfg.email.password.clone(),
+        email_to: cfg.email.to.clone(),
+        email_subject: cfg.email.subject.clone(),
+        email_title: cfg.email.title.clone(),
+        log_enabled: cfg.log.enabled,
+        log_dir: cfg.log.log_dir.clone(),
+        webhook_enabled: cfg.webhook.enabled,
+        webhook_receivers: cfg.webhook.receiver.len(),
+    }
 }
 
 pub async fn get_notify(_claims: Claims) -> Json<Value> {
     let cfg = crate::config_snapshot();
     Json(json!({
         "code": 0,
-        "notify": NotifyView {
-            notify_interval: cfg.notify_interval,
-            offline_threshold: cfg.offline_threshold,
-            tgbot_enabled: cfg.tgbot.enabled,
-            tgbot_bot_token: cfg.tgbot.bot_token,
-            tgbot_chat_id: cfg.tgbot.chat_id,
-            tgbot_title: cfg.tgbot.title,
-        }
+        "notify": notify_view(&cfg)
     }))
 }
 
@@ -620,21 +725,178 @@ pub async fn update_notify(
         if let Some(v) = input.tgbot_title {
             cfg.tgbot.title = v;
         }
+        if let Some(v) = input.wechat_enabled {
+            cfg.wechat.enabled = v;
+        }
+        if let Some(v) = input.wechat_corp_id {
+            cfg.wechat.corp_id = v;
+        }
+        if let Some(v) = input.wechat_corp_secret {
+            cfg.wechat.corp_secret = v;
+        }
+        if let Some(v) = input.wechat_agent_id {
+            cfg.wechat.agent_id = v;
+        }
+        if let Some(v) = input.wechat_title {
+            cfg.wechat.title = v;
+        }
+        if let Some(v) = input.email_enabled {
+            cfg.email.enabled = v;
+        }
+        if let Some(v) = input.email_server {
+            cfg.email.server = v;
+        }
+        if let Some(v) = input.email_username {
+            cfg.email.username = v;
+        }
+        if let Some(v) = input.email_password {
+            cfg.email.password = v;
+        }
+        if let Some(v) = input.email_to {
+            cfg.email.to = v;
+        }
+        if let Some(v) = input.email_subject {
+            cfg.email.subject = v;
+        }
+        if let Some(v) = input.email_title {
+            cfg.email.title = v;
+        }
+        if let Some(v) = input.log_enabled {
+            cfg.log.enabled = v;
+        }
+        if let Some(v) = input.log_dir {
+            cfg.log.log_dir = v;
+        }
+        if let Some(v) = input.webhook_enabled {
+            cfg.webhook.enabled = v;
+        }
         Ok(())
     }) {
         Ok(cfg) => (
             StatusCode::OK,
             Json(json!({
                 "code": 0,
-                "notify": NotifyView {
-                    notify_interval: cfg.notify_interval,
-                    offline_threshold: cfg.offline_threshold,
-                    tgbot_enabled: cfg.tgbot.enabled,
-                    tgbot_bot_token: cfg.tgbot.bot_token,
-                    tgbot_chat_id: cfg.tgbot.chat_id,
-                    tgbot_title: cfg.tgbot.title,
-                }
+                "notify": notify_view(&cfg)
             })),
+        )
+            .into_response(),
+        Err(e) => err(StatusCode::BAD_REQUEST, &e),
+    }
+}
+
+// ---------------------------------------------------------------- expire notify
+// [面板化] 到期提醒 + 到期自动续期总开关：原先只能在原始配置里改
+// [expire_notify]，现走面板表单 + apply_config 落盘热加载。
+#[derive(Debug, Serialize)]
+pub struct ExpireNotifyView {
+    pub enabled: bool,
+    pub auto_renew: bool,
+    pub days: Vec<i64>,
+    pub overdue_days: i64,
+    pub hour: u32,
+    pub tpl: String,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ExpireNotifyInput {
+    #[serde(default)]
+    pub enabled: Option<bool>,
+    #[serde(default)]
+    pub auto_renew: Option<bool>,
+    #[serde(default)]
+    pub days: Option<Vec<i64>>,
+    #[serde(default)]
+    pub overdue_days: Option<i64>,
+    #[serde(default)]
+    pub hour: Option<u32>,
+    #[serde(default)]
+    pub tpl: Option<String>,
+}
+
+fn expire_view(cfg: &crate::config::Config) -> ExpireNotifyView {
+    ExpireNotifyView {
+        enabled: cfg.expire_notify.enabled,
+        auto_renew: cfg.expire_notify.auto_renew,
+        days: cfg.expire_notify.days.clone(),
+        overdue_days: cfg.expire_notify.overdue_days,
+        hour: cfg.expire_notify.hour,
+        tpl: cfg.expire_notify.tpl.clone(),
+    }
+}
+
+pub async fn get_expire_notify(_claims: Claims) -> Json<Value> {
+    let cfg = crate::config_snapshot();
+    Json(json!({ "code": 0, "expire_notify": expire_view(&cfg) }))
+}
+
+pub async fn update_expire_notify(
+    _claims: Claims,
+    Json(input): Json<ExpireNotifyInput>,
+) -> Response {
+    if let Some(h) = input.hour {
+        if h > 23 {
+            return err(StatusCode::BAD_REQUEST, "hour 须在 0-23");
+        }
+    }
+    match apply_config(|cfg| {
+        if let Some(v) = input.enabled {
+            cfg.expire_notify.enabled = v;
+        }
+        if let Some(v) = input.auto_renew {
+            cfg.expire_notify.auto_renew = v;
+        }
+        if let Some(v) = input.days {
+            cfg.expire_notify.days = v;
+        }
+        if let Some(v) = input.overdue_days {
+            cfg.expire_notify.overdue_days = v;
+        }
+        if let Some(v) = input.hour {
+            cfg.expire_notify.hour = v;
+        }
+        if let Some(v) = input.tpl {
+            cfg.expire_notify.tpl = v;
+        }
+        Ok(())
+    }) {
+        Ok(cfg) => (
+            StatusCode::OK,
+            Json(json!({ "code": 0, "expire_notify": expire_view(&cfg) })),
+        )
+            .into_response(),
+        Err(e) => err(StatusCode::BAD_REQUEST, &e),
+    }
+}
+
+// ---------------------------------------------------------------- ping tasks (admin)
+// [面板化] 自定义延迟监测任务（ping_tasks）：原先只能在原始配置里改，
+// 现走面板（每行一个 名称=目标）+ apply_config 落盘；客户端 5 分钟内自动跟上。
+#[derive(Debug, Deserialize)]
+pub struct PingTasksInput {
+    pub tasks: Vec<crate::config::PingTask>,
+}
+
+pub async fn get_ping_tasks_admin(_claims: Claims) -> Json<Value> {
+    let cfg = crate::config_snapshot();
+    Json(json!({ "code": 0, "tasks": cfg.ping_tasks }))
+}
+
+pub async fn update_ping_tasks_admin(
+    _claims: Claims,
+    Json(input): Json<PingTasksInput>,
+) -> Response {
+    for t in &input.tasks {
+        if t.name.trim().is_empty() || t.target.trim().is_empty() {
+            return err(StatusCode::BAD_REQUEST, "任务名与目标都不能为空");
+        }
+    }
+    match apply_config(|cfg| {
+        cfg.ping_tasks = input.tasks.clone();
+        Ok(())
+    }) {
+        Ok(cfg) => (
+            StatusCode::OK,
+            Json(json!({ "code": 0, "tasks": cfg.ping_tasks })),
         )
             .into_response(),
         Err(e) => err(StatusCode::BAD_REQUEST, &e),

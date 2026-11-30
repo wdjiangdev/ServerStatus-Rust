@@ -727,3 +727,21 @@ bundle 文件名没变（main.32884401.js），手机直接用了缓存的旧文
   自动续期字段、HTTPS 8443 与 HTTP 8080 均通、日志无 panic/error。
 - 生产 config.toml 未写 auto_renew（总开关保持默认关），jpsbank 的 2027-11-01
   到期不会被自动续，需要时在原始配置 [expire_notify] 里加 auto_renew = true。
+
+## 面板化批次（2026-11-30 下午，用户在群里定）
+- 14:17 批次：计费周期改下拉选择（日付=「1天」/月付/年付，老值如 半年/季付 由
+  setBilling 临时补「原值」选项不丢值）；节点表 uuid 放第一列、name 第二列
+  （表单同步 uuid 第一、name 第二）；name 标签的「（唯一）」拿掉；
+  name/alias 二选一留 name：alias 输入框下线，HostInput.alias 改 Option、
+  不传=保留旧值（存量 alias 继续在首页优先显示），新建默认 alias=name。
+- 首页入口：经典首页顶栏加「卡片面板」按钮跳 /dash（中英 i18n 跟随语言切换）；
+  /dash 本就有「经典视图」回链，双向可达。站点设置里另可切换首页主题
+  （default/komari），根路径 / 跟随主题。
+- 到期总开关交互化（用户 14:53）：「告警」页新增「到期提醒与自动续期」块，
+  GET/PUT /api/admin/expire-notify（enabled/auto_renew/days/overdue_days/hour/tpl），
+  走 apply_config 落盘热加载，不再去原始配置里改。
+- 全站面板化（用户 14:57「全站按这个改」）：告警页补齐企业微信/邮件/日志/
+  webhook 总开关基础字段（模板 tpl 与 webhook 接收器脚本保留原值、不进面板）；
+  探测页加 ping_tasks 逐行编辑（GET/PUT /api/admin/ping-tasks）；站点页加
+  首页主题与历史记录（开关/采样间隔/保留小时，走 /api/admin/site 扩展）。
+  原始配置改名「原始配置（高级）」，定位为兜底（tpl、接收器脚本、监听地址）。

@@ -70,6 +70,7 @@
       <div class="ssr-head">
         <h1 id="ssr-site-title">SERVER MONITORING</h1>
         <span class="sp"></span>
+        <a class="gh" href="/dash" id="ssr-dash-link">卡片面板</a>
         <a class="gh" href="https://github.com/wdjiangdev/ServerStatus-Rust" target="_blank" rel="noopener">GitHub</a>
         <button class="tool" id="ssr-theme-btn" type="button">跟随系统</button>
         <button class="tool" id="ssr-lang-btn" type="button">EN</button>
@@ -107,10 +108,10 @@
     // 搜索写 window.__ssrSearch，表格按补丁 #5 过滤；React 自身每秒轮询重渲染，过滤 1 秒内生效。
     (function(){
     window.__ssrLang='zh';try{window.__ssrLang=localStorage.getItem('ssr-lang')||'zh';}catch(e){}
-    var I18N={zh:{login:'登录',admin:'进入后台',dlgTitle:'登录后台',dlgSub:'登录后进入管理页',passPh:'密码',cancel:'取消',signIn:'登录',fillBoth:'用户名和密码都要填',themeAuto:'跟随系统',themeDark:'深色',themeLight:'浅色',langBtn:'EN',collapseHide:'收起',collapseShow:'展开'},en:{login:'Login',admin:'Admin Panel',dlgTitle:'Admin Login',dlgSub:'Sign in to open the admin panel',passPh:'Password',cancel:'Cancel',signIn:'Sign in',fillBoth:'Username and password are required',themeAuto:'Auto',themeDark:'Dark',themeLight:'Light',langBtn:'中文',collapseHide:'Hide',collapseShow:'Show'}};
+    var I18N={zh:{login:'登录',admin:'进入后台',dlgTitle:'登录后台',dlgSub:'登录后进入管理页',passPh:'密码',cancel:'取消',signIn:'登录',fillBoth:'用户名和密码都要填',themeAuto:'跟随系统',themeDark:'深色',themeLight:'浅色',langBtn:'EN',collapseHide:'收起',collapseShow:'展开',dashBtn:'卡片面板'},en:{login:'Login',admin:'Admin Panel',dlgTitle:'Admin Login',dlgSub:'Sign in to open the admin panel',passPh:'Password',cancel:'Cancel',signIn:'Sign in',fillBoth:'Username and password are required',themeAuto:'Auto',themeDark:'Dark',themeLight:'Light',langBtn:'中文',collapseHide:'Hide',collapseShow:'Show',dashBtn:'Card Panel'}};
     window.__ssrT=function(k){var L=I18N[window.__ssrLang]||I18N.zh;return L[k]||I18N.zh[k];};
     function effTheme(){var m='auto';try{m=localStorage.getItem('ssr-theme')||'auto';}catch(e){} if(m==='auto'){return (window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches)?'dark':'light';} return m;}
-    function applyTheme(){var d=effTheme();try{localStorage.setItem('chakra-ui-color-mode',d);}catch(e){} document.documentElement.setAttribute('data-theme',d); var b=document.getElementById('ssr-theme-btn'); if(b){var m='auto';try{m=localStorage.getItem('ssr-theme')||'auto';}catch(e){} b.textContent=window.__ssrT(m==='auto'?'themeAuto':m==='dark'?'themeDark':'themeLight');} var l=document.getElementById('ssr-lang-btn'); if(l){l.textContent=window.__ssrT('langBtn');}}
+    function applyTheme(){var d=effTheme();try{localStorage.setItem('chakra-ui-color-mode',d);}catch(e){} document.documentElement.setAttribute('data-theme',d); var b=document.getElementById('ssr-theme-btn'); if(b){var m='auto';try{m=localStorage.getItem('ssr-theme')||'auto';}catch(e){} b.textContent=window.__ssrT(m==='auto'?'themeAuto':m==='dark'?'themeDark':'themeLight');} var l=document.getElementById('ssr-lang-btn'); if(l){l.textContent=window.__ssrT('langBtn');} var d=document.getElementById('ssr-dash-link'); if(d){d.textContent=window.__ssrT('dashBtn');}}
     applyTheme();
     // 首页标题取自后端 /api/site 的 site_title（后台「站点设置」可改，留空 =
     // 默认 SERVER MONITORING）；同时改浏览器标签页标题。

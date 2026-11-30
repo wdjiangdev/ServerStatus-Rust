@@ -124,6 +124,14 @@ fn create_app_router() -> Router {
             get(admin::get_notify).put(admin::update_notify),
         )
         .route(
+            "/api/admin/expire-notify",
+            get(admin::get_expire_notify).put(admin::update_expire_notify),
+        )
+        .route(
+            "/api/admin/ping-tasks",
+            get(admin::get_ping_tasks_admin).put(admin::update_ping_tasks_admin),
+        )
+        .route(
             "/api/admin/ping-targets",
             get(admin::get_ping_targets).put(admin::update_ping_targets),
         )

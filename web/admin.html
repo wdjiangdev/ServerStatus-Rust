@@ -75,7 +75,7 @@
       <button data-sec="sec-groups" onclick="showSection('sec-groups')">动态分组</button>
       <button data-sec="sec-notify" onclick="showSection('sec-notify')">告警</button>
       <button data-sec="sec-ping" onclick="showSection('sec-ping')">探测目标</button>
-      <button data-sec="sec-raw" onclick="showSection('sec-raw')">原始配置</button>
+      <button data-sec="sec-raw" onclick="showSection('sec-raw')">原始配置（高级）</button>
       <button data-sec="sec-tls" onclick="showSection('sec-tls')">HTTPS 证书</button>
       <button data-sec="sec-account" onclick="showSection('sec-account')">账号安全</button>
       <button data-sec="sec-site" onclick="showSection('sec-site')">站点设置</button>
@@ -84,10 +84,9 @@
   <section id="sec-hosts" class="card">
     <h2>节点</h2>
     <div class="form-grid">
-      <label class="field"><span>name（唯一）</span><input id="h-name" placeholder="如 h1" /></label>
       <label class="field"><span>uuid（登录身份，改名不变，只读）</span><input id="h-uuid" readonly placeholder="保存后自动生成" /></label>
+      <label class="field"><span>name</span><input id="h-name" placeholder="如 h1" /></label>
       <label class="field"><span>密码（留空自动生成）</span><input id="h-pass" placeholder="留空自动生成" /></label>
-      <label class="field"><span>展示名 alias</span><input id="h-alias" /></label>
       <label class="field"><span>位置</span><input id="h-loc" placeholder="如 cn" /></label>
       <label class="field"><span>类型</span><input id="h-type" placeholder="如 kvm" /></label>
       <label class="field"><span>标签</span><input id="h-labels" placeholder="os=debian;ndd=2027/01/01;spec=2C/4G" /></label>
@@ -99,7 +98,7 @@
       <label class="field"><span>月流起始日</span><input id="h-month" type="number" min="1" max="31" value="1" /></label>
       <label class="field"><span>到期日（留空沿用标签里的 ndd）</span><input id="h-expire" placeholder="如 2027-01-31" /></label>
       <label class="field"><span>价格</span><input id="h-price" placeholder="如 $5" /></label>
-      <label class="field"><span>计费周期</span><input id="h-billing" placeholder="如 月付" /></label>
+      <label class="field"><span>计费周期</span><select id="h-billing"><option value="">未设置</option><option value="1天">日付</option><option value="月付">月付</option><option value="年付">年付</option></select></label>
       <label class="field"><span>离线宽限期（秒，0=用全局判定）</span><input id="h-grace" type="number" min="0" step="1" value="0" /></label>
       <label class="field"><span>CPU 告警阈值 %（0=关）</span><input id="h-acpu" type="number" min="0" max="100" step="1" value="0" /></label>
       <label class="field"><span>内存告警阈值 %（0=关）</span><input id="h-amem" type="number" min="0" max="100" step="1" value="0" /></label>
@@ -114,14 +113,14 @@
       <label class="check"><input id="h-show-latency" type="checkbox" checked /> 首页显示三网延迟</label>
       <label class="check"><input id="h-hidden" type="checkbox" /> 隐藏（首页不显示）</label>
       <label class="check"><input id="h-talert" type="checkbox" checked /> 流量超限告警（80% 起每 +5% 报）</label>
-      <label class="check"><input id="h-renew" type="checkbox" checked /> 到期自动续期（还须总开关开）</label>
+      <label class="check"><input id="h-renew" type="checkbox" checked /> 到期自动续期（总开关在「告警」页）</label>
       <button class="primary" onclick="saveHost()">保存节点（新增或修改）</button>
       <button onclick="clearHostForm()">清空表单</button>
     </div>
-    <p class="muted">点“编辑”把一行填进表单再保存；改 name 字段就是改名（不能重名、不能含空格或 /）。改完名要去那台机器上把客户端的登录名（-u）改成新名字并重启，否则它用旧名字登录不上、会掉线；只改首页显示的名字不用动 name，改 alias 就行。删节点不会删它的历史曲线，stats.json 里旧数据 60 秒后随保存刷新。月上限按月流起始日重置；流量告警开时月用量到 80% 起、每再涨 5% 报一次。负载告警：窗口内超标样本占比达到设定值才报，短暂抖动不报；离线宽限期是在全局下线判定之外再等多少秒才报下线。隐藏的节点不在首页和 stats.json 里显示，后台仍可见。到期提醒与到期自动续期总开关（expire_notify.auto_renew，默认关）都在「原始配置」里改。</p>
+    <p class="muted">点“编辑”把一行填进表单再保存；改 name 字段就是改名（不能含空格或 /，也不能撞上另一台主机的名——后台统计按 name 索引）。改名不影响客户端：登录凭 uuid，不用改 -u、不用重启。名字只用 name 一个（原 alias 展示名已下线，存量值保留在配置里、首页照常优先显示 alias，没有 alias 时显示 name）。删节点不会删它的历史曲线，stats.json 里旧数据 60 秒后随保存刷新。月上限按月流起始日重置；流量告警开时月用量到 80% 起、每再涨 5% 报一次。负载告警：窗口内超标样本占比达到设定值才报，短暂抖动不报；离线宽限期是在全局下线判定之外再等多少秒才报下线。隐藏的节点不在首页和 stats.json 里显示，后台仍可见。到期提醒与到期自动续期总开关都在「告警」页里改。</p>
     <div class="row" id="groupTabs"></div>
     <div class="row"><input id="h-search" placeholder="Find the server…（名字 / 别名 / 位置 / 分组 / IP）" style="flex:1;min-width:220px" oninput="hostSearch=this.value.trim().toLowerCase();renderHosts()" /> <button class="primary" onclick="addHost()">+ Add</button></div>
-    <div class="table-wrap"><table><thead><tr><th>名字</th><th>版本</th><th>分组</th><th>位置</th><th>IP</th><th>类型</th><th>月上限</th><th>账单</th><th>备注</th><th>标签</th><th>告警/禁用</th><th>操作</th></tr></thead><tbody id="hosts"></tbody></table></div>
+    <div class="table-wrap"><table><thead><tr><th>uuid</th><th>名字</th><th>版本</th><th>分组</th><th>位置</th><th>IP</th><th>类型</th><th>月上限</th><th>账单</th><th>备注</th><th>标签</th><th>告警/禁用</th><th>操作</th></tr></thead><tbody id="hosts"></tbody></table></div>
     <p class="status" id="st-hosts"></p>
   </section>
 
@@ -134,7 +133,7 @@
       <input id="g-type" placeholder="类型" />
       <input id="g-expire" placeholder="到期日，如 2027-01-31" />
       <input id="g-price" placeholder="价格，如 $5" />
-      <input id="g-billing" placeholder="计费周期，如 月付" />
+      <select id="g-billing"><option value="">未设置</option><option value="1天">日付</option><option value="月付">月付</option><option value="年付">年付</option></select>
       <input id="g-remark" placeholder="备注（公开口径，进节点公开备注）" />
       <label class="check"><input id="g-hidden" type="checkbox" /> 隐藏</label>
       <label class="check"><input id="g-renew" type="checkbox" checked /> 到期自动续期</label>
@@ -150,14 +149,54 @@
     <div class="row">
       <label>告警间隔(秒≥30) <input id="n-interval" type="number" min="30" value="30" style="width:80px" /></label>
       <label>下线判定(秒≥30) <input id="n-offline" type="number" min="30" value="30" style="width:80px" /></label>
+    </div>
+    <div class="row">
       <label><input id="n-tg" type="checkbox" /> 启用 Telegram</label>
       <input id="n-token" placeholder="TG bot_token" style="width:280px" />
       <input id="n-chat" placeholder="TG chat_id" />
       <input id="n-title" placeholder="TG title" />
+    </div>
+    <div class="row">
+      <label><input id="n-wx" type="checkbox" /> 启用企业微信</label>
+      <input id="n-wx-corp" placeholder="corp_id" style="width:200px" />
+      <input id="n-wx-secret" placeholder="corp_secret" style="width:240px" />
+      <input id="n-wx-agent" placeholder="agent_id" style="width:110px" />
+      <input id="n-wx-title" placeholder="标题" />
+    </div>
+    <div class="row">
+      <label><input id="n-em" type="checkbox" /> 启用邮件</label>
+      <input id="n-em-server" placeholder="SMTP 服务器，如 smtp.gmail.com" style="width:220px" />
+      <input id="n-em-user" placeholder="账号" style="width:200px" />
+      <input id="n-em-pass" placeholder="密码/授权码" style="width:180px" />
+      <input id="n-em-to" placeholder="收件人（多个用 ; 分隔）" style="width:260px" />
+      <input id="n-em-subject" placeholder="主题" />
+      <input id="n-em-title" placeholder="标题" />
+    </div>
+    <div class="row">
+      <label><input id="n-log" type="checkbox" /> 启用日志通知</label>
+      <input id="n-log-dir" placeholder="日志目录" style="width:280px" />
+      <label><input id="n-hook" type="checkbox" /> 启用 Webhook 总开关</label>
+      <span class="muted" id="n-hook-count"></span>
       <button class="primary" onclick="saveNotify()">保存告警</button>
     </div>
-    <p class="muted">只做了 TG + 间隔。微信/邮件/webhook 与到期提醒在「原始配置」里改 config.toml（到期提醒默认关闭）。</p>
+    <p class="muted">各通道的文案模板（tpl）与 webhook 接收器脚本不在面板里，保留配置原值；其余字段都在这里改，保存即热加载。</p>
     <p class="status" id="st-notify"></p>
+    <h3 style="margin:18px 0 8px">到期提醒与自动续期</h3>
+    <div class="row">
+      <label><input id="e-enabled" type="checkbox" /> 启用到期提醒</label>
+      <label>提醒天数（逗号分隔） <input id="e-days" placeholder="7,3,1,0" style="width:130px" /></label>
+      <label>过期后提醒天数 <input id="e-overdue" type="number" style="width:70px" /></label>
+      <label>每天几点后发 <input id="e-hour" type="number" min="0" max="23" style="width:60px" /></label>
+    </div>
+    <div class="row">
+      <label><input id="e-renew" type="checkbox" /> <b>到期自动续期总开关</b></label>
+      <span class="muted">打开后：在线且已到期/当天到期的节点按计费周期自动顺延到期日（逐节点可在节点表单里关）。默认关。</span>
+    </div>
+    <div class="row">
+      <label style="flex:1">提醒文案模板（jinja，可用 host.alias/expire/expire_days/price/billing）<br>
+      <textarea id="e-tpl" rows="2" style="width:100%"></textarea></label>
+    </div>
+    <div class="row"><button class="primary" onclick="saveExpire()">保存到期设置</button><span class="status" id="st-expire"></span></div>
   </section>
 
   <section id="sec-ping" class="card" hidden>
@@ -168,8 +207,15 @@
       <label>联通 cu <input id="p-cu" placeholder="cu.tz.cloudcpp.com:80" style="width:220px" /></label>
       <button class="primary" onclick="savePingTargets()">保存探测目标</button>
     </div>
-    <p class="muted">客户端启动时拉取一次，之后每 5 分钟轮询，目标变了自动切换、不重启客户端。留空保持当前值；格式必须是 host:port。新装客户端也会带上当前这三个值（--cm/--ct/--cu），启动参数仍是兜底。自定义延迟任务（ping_tasks）在「原始配置」里改，客户端 5 分钟内自动跟上，不用重装。</p>
+    <p class="muted">客户端启动时拉取一次，之后每 5 分钟轮询，目标变了自动切换、不重启客户端。留空保持当前值；格式必须是 host:port。新装客户端也会带上当前这三个值（--cm/--ct/--cu），启动参数仍是兜底。</p>
     <p class="status" id="st-ping"></p>
+    <h3 style="margin:18px 0 8px">自定义延迟任务（ping_tasks）</h3>
+    <div class="row">
+      <label style="flex:1">每行一个：名称=目标（tcp 写 host:port，icmp 写 icmp:host）<br>
+      <textarea id="p-tasks" rows="4" style="width:100%" placeholder="Cloudflare=1.1.1.1:443&#10;Google DNS=icmp:8.8.8.8"></textarea></label>
+    </div>
+    <div class="row"><button class="primary" onclick="savePingTasks()">保存延迟任务</button><span class="status" id="st-tasks"></span></div>
+    <p class="muted">保存后客户端 5 分钟内自动跟上，不用重装；清空 = 删除全部自定义任务。</p>
   </section>
 
   <section id="sec-raw" class="card" hidden>
@@ -182,7 +228,7 @@
       <button onclick="restartServer(this)">仅重启</button>
       <span class="status" id="st-raw"></span>
     </div>
-    <p class="muted">改通知方式、延迟任务（ping_tasks）、历史记录、到期提醒、分组等都在这里。保存前先校验，自动备份旧的 config.toml（保留最近 10 个），保存后热加载生效，不用重启；只有监听地址 / TLS 变了才要点「重启服务端」。</p>
+    <p class="muted">日常设置都已面板化（节点、分组、告警含到期提醒/续期总开关与各通道、探测目标与延迟任务、站点与历史、证书、账号），这里是高级兜底：只剩各通道的文案模板（tpl）、webhook 接收器脚本、监听地址这类低频项。保存前先校验，自动备份旧的 config.toml（保留最近 10 个），保存后热加载生效，不用重启；只有监听地址 / TLS 变了才要点「重启服务端」。</p>
   </section>
 
   <section id="sec-tls" class="card" hidden>
@@ -213,9 +259,13 @@
     <h2>站点设置</h2>
     <div class="form-grid">
       <div class="field"><label>首页标题</label><input id="s-name" placeholder="留空 = SERVER MONITORING"></div>
+      <div class="field"><label>首页主题</label><select id="s-theme"><option value="default">经典条状（default）</option><option value="komari">卡片面板（komari）</option></select></div>
+      <div class="field"><label>历史记录</label><select id="s-hist"><option value="1">开</option><option value="0">关</option></select></div>
+      <div class="field"><label>历史采样间隔（秒，≥10）</label><input id="s-hist-int" type="number" min="10" step="1"></div>
+      <div class="field"><label>历史保留（小时）</label><input id="s-hist-ret" type="number" min="1" step="1"></div>
     </div>
     <div class="row"><button class="primary" onclick="saveSite()">保存站点设置</button><span class="status" id="st-site"></span></div>
-    <p class="muted">首页左上角的大标题。留空恢复默认 SERVER MONITORING；保存后刷新首页就生效，不用重启服务端。</p>
+    <p class="muted">首页左上角的大标题。留空恢复默认 SERVER MONITORING；保存后刷新首页就生效，不用重启服务端。主题决定根路径 / 打开的是经典条状页还是卡片面板（两个页面 /classic 与 /dash 始终都能直接访问，经典页顶栏也有「卡片面板」按钮）。</p>
   </section>
     </main>
   </div>
@@ -284,6 +334,24 @@ async function loadAll(){
   document.getElementById('n-token').value = nv.tgbot_bot_token || '';
   document.getElementById('n-chat').value = nv.tgbot_chat_id || '';
   document.getElementById('n-title').value = nv.tgbot_title || '';
+  document.getElementById('n-wx').checked = !!nv.wechat_enabled;
+  document.getElementById('n-wx-corp').value = nv.wechat_corp_id || '';
+  document.getElementById('n-wx-secret').value = nv.wechat_corp_secret || '';
+  document.getElementById('n-wx-agent').value = nv.wechat_agent_id || '';
+  document.getElementById('n-wx-title').value = nv.wechat_title || '';
+  document.getElementById('n-em').checked = !!nv.email_enabled;
+  document.getElementById('n-em-server').value = nv.email_server || '';
+  document.getElementById('n-em-user').value = nv.email_username || '';
+  document.getElementById('n-em-pass').value = nv.email_password || '';
+  document.getElementById('n-em-to').value = nv.email_to || '';
+  document.getElementById('n-em-subject').value = nv.email_subject || '';
+  document.getElementById('n-em-title').value = nv.email_title || '';
+  document.getElementById('n-log').checked = !!nv.log_enabled;
+  document.getElementById('n-log-dir').value = nv.log_dir || '';
+  document.getElementById('n-hook').checked = !!nv.webhook_enabled;
+  document.getElementById('n-hook-count').textContent = '（已配置 ' + (nv.webhook_receivers ?? 0) + ' 个接收器，接收器脚本在原始配置里）';
+  try{ await loadExpire(); }catch(e){ /* 旧版服务端没有该接口时不阻塞 */ }
+  try{ await loadPingTasks(); }catch(e){ /* 同上 */ }
   try{
     const pt = await api('/api/admin/ping-targets');
     const pv = pt.ping_targets || {};
@@ -332,14 +400,14 @@ function renderHosts(){
     const remark = [x.public_remark?('公开：'+esc(x.public_remark)+(x.show_remark===false?'（首页不显示）':'')):'', x.remark?('私密：'+esc(x.remark)):''].filter(Boolean).join('<br>');
     const bill = (x.price ? esc(x.price)+(x.billing ? '/'+esc(x.billing) : '') : '免费') + '<br><span class="muted">' + (x.expire ? expireCell(x) : '长期') + '</span>';
     const ipCell = (x.ip ? esc(x.ip)+' <button onclick="copyText(\''+x.ip+'\',this)">复制</button>' : '') + (x.ipv6 ? '<br>'+esc(x.ipv6)+' <button onclick="copyText(\''+x.ipv6+'\',this)">复制</button>' : '');
-    return `<tr><td><b>${esc(x.name)}</b>${x.alias?'<br><span class="muted">'+esc(x.alias)+'</span>':''}</td><td>${esc(x.version||'')}</td><td>${esc(x.group||'')}</td><td>${esc(x.location)}</td><td>${ipCell}</td><td>${esc(x.type)}</td><td>${limitCell(x)}</td><td>${bill}</td><td class="wrap">${remark}</td><td>${esc(x.labels)}</td><td>${x.notify?'告警':''} ${x.disabled?'禁用':''} ${x.hidden?'隐藏':''} ${x.show_latency===false?'不显示延迟':''} ${((x.grace_period_secs||0)>0||(x.alert_cpu||0)>0||(x.alert_mem||0)>0||(x.alert_disk||0)>0)?'精细告警':''} ${x.auto_renew===false?'不自动续期':''}</td><td><button onclick='openInstallDialog(${JSON.stringify(x.name)})'>安装</button> <button onclick='editHost(${JSON.stringify(x.name)})'>编辑</button> <button onclick='billHost(${JSON.stringify(x.name)})'>账单</button> <button onclick='delHost(${JSON.stringify(x.name)}, this)'>删除</button></td></tr>`;
+    return `<tr><td><code title="${esc(x.uuid||'')}">${esc((x.uuid||'').slice(0,8))}</code></td><td><b>${esc(x.name)}</b></td><td>${esc(x.version||'')}</td><td>${esc(x.group||'')}</td><td>${esc(x.location)}</td><td>${ipCell}</td><td>${esc(x.type)}</td><td>${limitCell(x)}</td><td>${bill}</td><td class="wrap">${remark}</td><td>${esc(x.labels)}</td><td>${x.notify?'告警':''} ${x.disabled?'禁用':''} ${x.hidden?'隐藏':''} ${x.show_latency===false?'不显示延迟':''} ${((x.grace_period_secs||0)>0||(x.alert_cpu||0)>0||(x.alert_mem||0)>0||(x.alert_disk||0)>0)?'精细告警':''} ${x.auto_renew===false?'不自动续期':''}</td><td><button onclick='openInstallDialog(${JSON.stringify(x.name)})'>安装</button> <button onclick='editHost(${JSON.stringify(x.name)})'>编辑</button> <button onclick='billHost(${JSON.stringify(x.name)})'>账单</button> <button onclick='delHost(${JSON.stringify(x.name)}, this)'>删除</button></td></tr>`;
   }).join('');
 }
 function hostForm(){
   return {
     name: document.getElementById('h-name').value.trim(),
     password: document.getElementById('h-pass').value,
-    alias: document.getElementById('h-alias').value,
+    // alias 不再下发：后端不传 = 保留旧值（面板已下线该字段）
     location: document.getElementById('h-loc').value,
     type: document.getElementById('h-type').value,
     labels: document.getElementById('h-labels').value,
@@ -379,12 +447,23 @@ async function saveHost(){
     setStatus('st-hosts', '已保存 ' + f.name, true);
   }catch(e){ setStatus('st-hosts', '保存失败：'+e.message, false); }
 }
+// 计费周期下拉只有 日/月/年 三档；老数据如 半年/季付/一次性 不在选项里时，
+// 临时补一个“原值”选项，编辑保存时不丢值，改选三档后即覆盖。
+function setBilling(sel, v){
+  v = v||'';
+  let o = sel.querySelector('option[data-orig]');
+  if(!['','1天','月付','年付'].includes(v)){
+    if(!o){ o = document.createElement('option'); o.setAttribute('data-orig','1'); sel.appendChild(o); }
+    o.value = v; o.textContent = '原值：'+v;
+  } else if(o){ o.remove(); }
+  sel.value = v;
+}
 function editHost(name){
   const x = hosts.find(h=>h.name===name); if(!x) return;
   editingName = name;
   document.getElementById('h-name').value=x.name; document.getElementById('h-pass').value='';
   document.getElementById('h-uuid').value=x.uuid||'';
-  document.getElementById('h-alias').value=x.alias||''; document.getElementById('h-loc').value=x.location||'';
+  document.getElementById('h-loc').value=x.location||'';
   document.getElementById('h-type').value=x.type||''; document.getElementById('h-labels').value=x.labels||'';
   document.getElementById('h-group').value=x.group||'';
   document.getElementById('h-limit').value=Math.round(((x.traffic_limit||0)/1073741824)*100)/100;
@@ -393,7 +472,7 @@ function editHost(name){
   document.getElementById('h-show-remark').checked=x.show_remark!==false;
   document.getElementById('h-show-latency').checked=x.show_latency!==false;
   document.getElementById('h-expire').value=x.expire||''; document.getElementById('h-price').value=x.price||'';
-  document.getElementById('h-billing').value=x.billing||''; document.getElementById('h-hidden').checked=!!x.hidden;
+  setBilling(document.getElementById('h-billing'), x.billing||''); document.getElementById('h-hidden').checked=!!x.hidden;
   document.getElementById('h-month').value=x.monthstart||1; document.getElementById('h-notify').checked=!!x.notify;
   document.getElementById('h-disabled').checked=!!x.disabled;
   document.getElementById('h-grace').value=x.grace_period_secs||0;
@@ -412,7 +491,8 @@ async function delHost(name, btn){
 }
 function clearHostForm(){
   editingName = null;
-  for(const id of ['h-name','h-uuid','h-pass','h-alias','h-loc','h-type','h-labels','h-group','h-remark','h-public-remark','h-expire','h-price','h-billing']) document.getElementById(id).value='';
+  for(const id of ['h-name','h-uuid','h-pass','h-loc','h-type','h-labels','h-group','h-remark','h-public-remark','h-expire','h-price','h-billing']) document.getElementById(id).value='';
+  setBilling(document.getElementById('h-billing'), '');
   document.getElementById('h-limit').value=0; document.getElementById('h-limit-type').value='max';
   document.getElementById('h-month').value=1; document.getElementById('h-notify').checked=true; document.getElementById('h-disabled').checked=false;
   document.getElementById('h-show-remark').checked=true; document.getElementById('h-hidden').checked=false;
@@ -449,9 +529,62 @@ async function saveNotify(){
       tgbot_bot_token: document.getElementById('n-token').value,
       tgbot_chat_id: document.getElementById('n-chat').value,
       tgbot_title: document.getElementById('n-title').value,
+      wechat_enabled: document.getElementById('n-wx').checked,
+      wechat_corp_id: document.getElementById('n-wx-corp').value,
+      wechat_corp_secret: document.getElementById('n-wx-secret').value,
+      wechat_agent_id: document.getElementById('n-wx-agent').value,
+      wechat_title: document.getElementById('n-wx-title').value,
+      email_enabled: document.getElementById('n-em').checked,
+      email_server: document.getElementById('n-em-server').value,
+      email_username: document.getElementById('n-em-user').value,
+      email_password: document.getElementById('n-em-pass').value,
+      email_to: document.getElementById('n-em-to').value,
+      email_subject: document.getElementById('n-em-subject').value,
+      email_title: document.getElementById('n-em-title').value,
+      log_enabled: document.getElementById('n-log').checked,
+      log_dir: document.getElementById('n-log-dir').value,
+      webhook_enabled: document.getElementById('n-hook').checked,
     })});
     setStatus('st-notify', '已保存并热加载', true);
   }catch(e){ setStatus('st-notify', '保存失败：'+e.message, false); }
+}
+async function loadExpire(){
+  const j = await api('/api/admin/expire-notify');
+  const v = j.expire_notify || {};
+  document.getElementById('e-enabled').checked = !!v.enabled;
+  document.getElementById('e-renew').checked = !!v.auto_renew;
+  document.getElementById('e-days').value = (v.days || []).join(',');
+  document.getElementById('e-overdue').value = v.overdue_days ?? 0;
+  document.getElementById('e-hour').value = v.hour ?? 10;
+  document.getElementById('e-tpl').value = v.tpl || '';
+}
+async function saveExpire(){
+  const days = document.getElementById('e-days').value.split(',').map(s=>parseInt(s.trim(),10)).filter(n=>!isNaN(n));
+  try{
+    await api('/api/admin/expire-notify', {method:'PUT', body: JSON.stringify({
+      enabled: document.getElementById('e-enabled').checked,
+      auto_renew: document.getElementById('e-renew').checked,
+      days,
+      overdue_days: parseInt(document.getElementById('e-overdue').value||'0',10),
+      hour: parseInt(document.getElementById('e-hour').value||'10',10),
+      tpl: document.getElementById('e-tpl').value,
+    })});
+    setStatus('st-expire', '已保存并热加载', true);
+  }catch(e){ setStatus('st-expire', '保存失败：'+e.message, false); }
+}
+async function loadPingTasks(){
+  const j = await api('/api/admin/ping-tasks');
+  document.getElementById('p-tasks').value = (j.tasks || []).map(t=>t.name+'='+t.target).join('\n');
+}
+async function savePingTasks(){
+  const tasks = document.getElementById('p-tasks').value.split('\n').map(s=>s.trim()).filter(Boolean).map(line=>{
+    const i = line.indexOf('='); return {name: line.slice(0,i).trim(), target: line.slice(i+1).trim()};
+  });
+  if(tasks.some(t=>!t.name || !t.target)){ setStatus('st-tasks', '每行都要是 名称=目标', false); return; }
+  try{
+    await api('/api/admin/ping-tasks', {method:'PUT', body: JSON.stringify({tasks})});
+    setStatus('st-tasks', '已保存，客户端 5 分钟内跟上', true);
+  }catch(e){ setStatus('st-tasks', '保存失败：'+e.message, false); }
 }
 async function savePingTargets(){
   const body = {};
@@ -505,10 +638,20 @@ async function saveAccount(){
 async function loadSite(){
   const j = await api('/api/admin/site');
   document.getElementById('s-name').value = j.site_name || '';
+  document.getElementById('s-theme').value = j.web_theme || 'default';
+  document.getElementById('s-hist').value = j.history_enabled === false ? '0' : '1';
+  document.getElementById('s-hist-int').value = j.history_interval ?? 60;
+  document.getElementById('s-hist-ret').value = j.history_retention_hours ?? 72;
 }
 async function saveSite(){
   try{
-    const j = await api('/api/admin/site', {method:'PUT', body: JSON.stringify({site_name: document.getElementById('s-name').value})});
+    const j = await api('/api/admin/site', {method:'PUT', body: JSON.stringify({
+      site_name: document.getElementById('s-name').value,
+      web_theme: document.getElementById('s-theme').value,
+      history_enabled: document.getElementById('s-hist').value === '1',
+      history_interval: parseInt(document.getElementById('s-hist-int').value||'60',10),
+      history_retention_hours: parseInt(document.getElementById('s-hist-ret').value||'72',10),
+    })});
     setStatus('st-site', j.message || '已保存', true);
   }catch(e){ setStatus('st-site', '保存失败：'+e.message, false); }
 }
