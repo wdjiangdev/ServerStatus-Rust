@@ -579,3 +579,13 @@ bundle 文件名没变（main.32884401.js），手机直接用了缓存的旧文
 - 构建：服务端 release `43c7cbee953ec5b3319183a8bb0f1348a9a3010351d7f6dcce4e8dabf4928079`（commit 89ddcd1，含折叠+分组高亮+alias 三层+站点标题+去掉安装命令入口；?v 未变，bundle 没动）。
 - 部署与验证（2026-11-30 11:05）：备份 `/opt/ssr-trial/stat_server.bak-20261130-1105`；/api/site site_title=SERVER MONITORING；5/5 在线，alias 仍为 5 台原值；线上 /admin 含 sec-site/saveSite、侧边栏已无「安装命令」按钮；线上首页含 ssr-collapse-btn/ssr-site-title、<title>SERVER MONITORING。
 - 真浏览器实测（用户要求：每次改动完上真站验过再汇报）：云浏览器两个环境都连不上 jpsbank:8443（ERR_CONNECTION_REFUSED，站本身是通的，curl 200；此前 8080 也一样，云浏览器到这台主机的非标准端口一直不通）。改用本机真 Chrome + 本地转发代理（/tmp/fwdproxy.py，把 egress 代理认证接过去，Chrome --proxy-server 指它）+ puppeteer-core CDP 驱动，跑 live 站：标题 SERVER MONITORING、页头无 ServerStatus-Rust；点「收起」卡片+网速图消失、按钮变「展开」、页签仍在，再点恢复；点 Oracle 页签高亮移到 Oracle、只剩 4 台 Oracle 节点（JP-greensbank 隐藏），点 All 回到 5 台。全部通过。截图：~/workspace/your_files/ssr-live-home.png、ssr-live-oracle.png。
+
+## 节点改名（2026-11-30 11:23）
+
+### 改名支持（admin.html + admin.rs update_host）
+- 用户问 name 能不能改：以前 update_host 直接拒（renaming not supported），表单提示也写着“改名不支持，删了重建”。现支持：点“编辑”把一行填进表单，改 name 字段保存就是改名。
+- 前端：新增 `editingName`（正在改的那台旧名）；editHost 置它，clearHostForm 清它；saveHost 有 editingName 时 PUT 到旧名（body 里带新名），否则 POST 新建；提示文案改成改名说明 + 客户端同步提醒。
+- 后端：update_host 校验新名（不能为空、不能含空格或 /、不能撞上另一台主机的名，错了 400），通过后 `h.name = new_name` 再走 apply_config（rebuild_maps 按新名重建 hosts_map，不用重启）。
+- 关键后果：改名只改后台配置，客户端仍用旧名登录——那台机器的客户端须同步改启动参数（-u 新名）并重启，否则旧名上报直接 401 拒收、节点掉线；旧名历史曲线留在 history.json 里 72 小时过期。
+- 本地端到端验证（新 binary，/tmp/renametest）：改名成功、旧名消失新名出现、alias 保留；重名/空格/空名全 400；旧名上报 401、新名上报 200、stats.json 里是新名带原 alias。全过。
+- 部署：构建 `00bf082f59df05f236792a208b97a55ffd383ebf429564f39cb0b2d2371c4ded`（commit 11dea47），备份 `/opt/ssr-trial/stat_server.bak-20261130-1123`；线上 /admin 含 editingName 与新提示、旧提示已无；5/5 在线，5 台名字未变（没动任何一台的真名）。真浏览器复查首页：标题 SERVER MONITORING、11 行、5 台全在。
