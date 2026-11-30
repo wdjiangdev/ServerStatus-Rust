@@ -26,10 +26,10 @@ UW_CAP_DEF = (
     'children:Kb(u,1,e.si?1:0)+"/"+Kb(e.traffic_limit,1,e.si?1:0)+" · "+p+"%"})]})}'
 )
 
-# 注意：名字格与手机展开行里的公开备注显示已于 2026-11-29 去掉——用户澄清从没让加
-# 节点的公开备注，他说的“备注”指带宽（月流量上限）、价格、到期这类后台信息字段，
-# 那些已经分别在月流量格（已用/上限）和价格/到期列里显示。公开备注字段本身还留在
-# 后台（admin 表单、/detail、/dash 仍在用），只是经典首页不再渲染。
+# 注意：名字格里的公开备注 2026-11-29 曾去掉（当时用户澄清他说的“备注”指带宽/
+# 价格/到期字段）；2026-11-30 用户在后台给 JP-greensbank 加了公开备注与自由标签后
+# 明确反馈“首页没有显示”，口径以最新为准：补丁 #12 把公开备注 + 自由标签
+# （labels 里不带 = 的段，如“500 Mbps”）加回桌面名字格，别名下方一行小字。
 LATENCY_LINE = (
     '(e.online4||e.online6)&&e.show_latency!==false&&(0,Be.jsx)("div",{style:{fontSize:"11px",color:"#6b7280"},'
     'children:["\\u5ef6\\u8fdf \\u8054"+Math.round(e.time_10010)+" \\u7535"'
@@ -189,6 +189,19 @@ PATCHES = [
      'x=(e.expire?e.expire+" \\u00b7 ":"")+(window.__ssrLang==="en"?"":"\\u5269")+e.expire_days+(window.__ssrLang==="en"?" days left":"\\u5929")'),
     ('children:"\\u5386\\u53f2\\u66f2\\u7ebf \\u2192"',
      'children:window.__ssrLang==="en"?"History \\u2192":"\\u5386\\u53f2\\u66f2\\u7ebf \\u2192"'),
+    # 12. 名字格恢复公开备注 + 自由标签行（2026-11-30 用户明确要，见文件头注释）。
+    # 锚点是补丁 #6 产物（别名 div 结尾），必须排在 #6/#10 之后。
+    (
+        '(0,Be.jsxs)("td",{className:"w-20 min-w-min",children:[(0,Be.jsx)("div",'
+        '{className:"mx-auto max-w-xs truncate pr-1",children:e.alias}),',
+        '(0,Be.jsxs)("td",{className:"w-20 min-w-min",children:[(0,Be.jsx)("div",'
+        '{className:"mx-auto max-w-xs truncate pr-1",children:e.alias}),'
+        'e.public_remark&&(0,Be.jsx)("div",{style:{fontSize:"11px",color:"#6b7280"},'
+        'children:e.public_remark}),'
+        '(function(){var t=(e.labels||"").split(";").map(function(x){return x.trim()})'
+        '.filter(function(x){return x&&x.indexOf("=")<0}).join(" \\u00b7 ");'
+        'return t&&(0,Be.jsx)("div",{style:{fontSize:"11px",color:"#6b7280"},children:t})})(),',
+    ),
     # 11. 英文下 uptime 的 "N 天" 换成 "N days"（服务端 stat_t.uptime_str：
     # 天数>0 是 "N 天"，否则是 "HH:MM:SS"，后者无中文不用动）。
     ('(0,Be.jsx)("td",{className:"hidden w-24 min-w-min lg:table-cell",children:e.online4||e.online6?e.uptime:(0,Be.jsx)(Ub,{})})',

@@ -1,12 +1,14 @@
 /* [komari] 卡片式面板样式 */
+/* [配色协调] 与首页 chrome 同一套色板：底 #f8fafc、卡白、边 #e5e7eb、强调 indigo；
+   暗色底 #0f172a、卡 #1e293b、边 #334155（原 komari 的 #f4f5f7/#0f1115/#6366f1 已对齐） */
 :root {
-  --bg: #f4f5f7; --card: #ffffff; --text: #1f2328; --muted: #6b7280; --border: #e5e7eb;
-  --accent: #6366f1; --ok: #22c55e; --warn: #f59e0b; --bad: #ef4444; --bar: #eef0f3;
-  --shadow: 0 1px 3px rgba(0,0,0,.06), 0 1px 2px rgba(0,0,0,.04);
+  --bg: #f8fafc; --card: #ffffff; --text: #111827; --muted: #6b7280; --border: #e5e7eb;
+  --accent: #4f46e5; --ok: #22c55e; --warn: #f59e0b; --bad: #ef4444; --bar: #eef0f3;
+  --shadow: 0 1px 2px rgba(0,0,0,.04);
 }
 html.dark {
-  --bg: #0f1115; --card: #181b21; --text: #e6e8eb; --muted: #9aa1ac; --border: #2a2f37;
-  --bar: #262a31; --shadow: none;
+  --bg: #0f172a; --card: #1e293b; --text: #e2e8f0; --muted: #94a3b8; --border: #334155;
+  --bar: #334155; --shadow: none;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text);
@@ -21,12 +23,12 @@ header.top h1 { font-size: 20px; margin: 0; font-weight: 650; }
 .btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
 input.search { border: 1px solid var(--border); background: var(--card); color: var(--text); padding: 5px 10px; border-radius: 8px; width: 160px; }
 .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 16px; }
-.sum { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; box-shadow: var(--shadow); }
+.sum { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; box-shadow: var(--shadow); }
 .sum .k { color: var(--muted); font-size: 12px; }
 .sum .v { font-size: 18px; font-weight: 600; margin-top: 2px; }
 .groups { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
-.card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; box-shadow: var(--shadow);
+.card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; box-shadow: var(--shadow);
   display: block; transition: transform .12s, border-color .12s; position: relative; overflow: hidden; }
 .card:hover { border-color: var(--accent); transform: translateY(-1px); }
 /* [P0-3 Mochi Modern] 顶部 4px 状态条：在线绿→玉渐变，离线红 */
@@ -80,7 +82,7 @@ input.search { border: 1px solid var(--border); background: var(--card); color: 
 footer { text-align: center; color: var(--muted); font-size: 12px; padding: 24px 0 8px; }
 footer a { text-decoration: underline; }
 /* node page */
-.panel { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; box-shadow: var(--shadow); margin-bottom: 12px; }
+.panel { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px; box-shadow: var(--shadow); margin-bottom: 12px; }
 .panel h3 { margin: 0 0 10px; font-size: 14px; font-weight: 600; }
 .info { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 6px 16px; font-size: 13px; }
 .info div span { color: var(--muted); margin-right: 6px; }

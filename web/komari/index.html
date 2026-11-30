@@ -117,7 +117,9 @@
       '<div>负载 <b>' + (s.load_1 || 0).toFixed(2) + '</b></div><div>在线 <b>' + K.esc(s.uptime || '-') + '</b></div>' +
       '</div>' +
       '<div class="foot">' + (os ? '<span class="tag">' + K.esc(os) + '</span>' : '') +
-      (spec ? '<span class="tag">' + K.esc(spec) + '</span>' : '') + K.priceTag(s) + K.expireTag(s) + pings +
+      (spec ? '<span class="tag">' + K.esc(spec) + '</span>' : '') +
+      String(s.labels || '').split(';').map((x) => x.trim()).filter((x) => x && !x.includes('='))
+        .map((x) => '<span class="tag">' + K.esc(x) + '</span>').join('') + K.priceTag(s) + K.expireTag(s) + pings +
       (s.public_remark ? '<span class="tag" title="备注">' + K.esc(s.public_remark) + '</span>' : '') + '</div>' +
       pingPanel(s) + '</a>';
   }

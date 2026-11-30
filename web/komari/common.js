@@ -2,10 +2,10 @@
 (function () {
   const K = (window.K = {});
 
-  // 主题
+  // 主题（与首页 chrome 同口径：ssr-theme 为 auto/未设时跟随系统）
   K.initTheme = function () {
     const saved = localStorage.getItem('ssr-theme');
-    const dark = saved ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const dark = saved && saved !== 'auto' ? saved === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
     document.documentElement.classList.toggle('dark', dark);
   };
   K.toggleTheme = function () {

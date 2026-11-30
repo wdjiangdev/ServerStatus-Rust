@@ -31,14 +31,11 @@ pub async fn get_stats_json() -> impl IntoResponse {
     )
 }
 
-// [komari] 首页: 按 web_theme 选择原版或卡片面板
+// [统一首页] 首页只剩一个页面：上半部分 chrome 不变，下方节点区条状/卡片
+// 可切换。web_theme 不再选页面，改作默认视图（komari=卡片）经 /api/site
+// 下发给页面脚本；/dash 重定向到卡片视图，老链接不失效。
 pub async fn home() -> Response {
-    let theme = crate::config_snapshot().web_theme;
-    if theme.eq_ignore_ascii_case("komari") {
-        crate::assets::komari_index_handler().await.into_response()
-    } else {
-        crate::assets::index_handler().await.into_response()
-    }
+    crate::assets::index_handler().await.into_response()
 }
 
 // [komari] 站点信息

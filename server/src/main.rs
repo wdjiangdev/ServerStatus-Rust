@@ -150,7 +150,7 @@ fn create_app_router() -> Router {
         .route("/api/site", get(http::get_site_info))
         .route("/api/admin/raw-config", get(admin::get_raw).post(admin::save_raw))
         .route("/api/admin/restart", post(admin::restart))
-        .route("/dash", get(assets::komari_index_handler))
+        .route("/dash", get(assets::dash_redirect_handler))
         .route("/node", get(assets::komari_node_handler))
         .route("/classic", get(assets::index_handler))
         .route("/admin", get(assets::admin_index_handler))

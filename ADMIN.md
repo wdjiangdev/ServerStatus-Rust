@@ -765,3 +765,29 @@ bundle 文件名没变（main.32884401.js），手机直接用了缓存的旧文
   部署 greensbank（备份 stat_server.bak-20261130-1520）。排序逻辑 node
   样本单测通过（到期升/降序、无到期最后、流量占比、名称/位置）；真站
   /admin 已含 authed 防闪 CSS 与可排序表头，5/5 在线。
+
+## 首页统一批次（2026-11-30 15:19 用户四问 + 两个追加问题）
+- #1 卡片并入原页面：首页只剩一个页面，上半部分 chrome 不变，下方节点区
+  条状/卡片可切换（分组行右侧「视图」分段钮，选择存 localStorage ssr-view，
+  URL ?view= 可直达）。服务端 home() 不再按 web_theme 选页面，web_theme 改作
+  默认视图经 /api/site 下发；/dash 302 到 /classic?view=cards；后台「站点
+  设置」改名「首页默认视图」。卡片渲染自 komari/index.html 移植进首页脚本，
+  过滤口径与条状一致（__ssrGroup/__ssrSearch）。
+- #2 语言统一：首页上半部分原先只有按钮有 i18n，卡片标签（Current Time 等）、
+  网速图、搜索 placeholder、Group、All、总数行全是写死英文——已全部纳入
+  I18N（zh/en），时钟格式随语言；卡片文案（内存/硬盘/本月/负载/到期/超时等）
+  同样双语。/node 页 common.js 主题口径与首页对齐（auto 跟随系统）。
+- #3 暗色：实测首页暗色本身是通的（无头 Chrome 点主题钮→整页含表格变暗，
+  有截图）——但入口是三段循环小字钮、不显眼，且与卡片页 🌓 口径不一。已给
+  主题钮加 🌓 前缀，卡片视图跟随同一 html[data-theme] 暗色，口径统一。
+- #4 配色协调：卡片与 chrome 统一色板——底 #f8fafc、卡 #fff、边 #e5e7eb、
+  圆角 10px、强调 #4f46e5；暗色底 #0f172a、卡 #1e293b、边 #334155。
+  komari.css（/node 页）同步 retoken + 圆角 12→10px。
+- 公开备注/自由标签不显示：数据一直在 stats.json 里，是经典首页名字格
+  2026-11-29 按当时口径去掉渲染（补丁 #3/#4 删除）；用户 11-30 明确要显示，
+  补丁 #12 加回：别名下方小字显示 public_remark + labels 中不带 = 的自由段
+  （如 500 Mbps）；卡片 foot 同步加自由标签 tag。bundle 缓存戳 ?v=14→15。
+- 到期模板文本框太挤：e-tpl rows 2→5 + line-height 1.5。
+- 后台铺宽（用户同日截图反馈，对照 Komari 后台）：body max-width 1180→1760，
+  IP 列 max-width 300px、标签列 180px 截断（title 看全文），1920 宽下节点表
+  scrollWidth==容器宽、无横滚（无头 Chrome 实测）。

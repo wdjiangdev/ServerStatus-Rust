@@ -1,6 +1,6 @@
 use axum::{
     http::{header, StatusCode, Uri},
-    response::{IntoResponse, Response},
+    response::{IntoResponse, Redirect, Response},
 };
 use rust_embed::RustEmbed;
 
@@ -13,9 +13,9 @@ pub async fn index_handler() -> impl IntoResponse {
     static_handler(&"/index.html".parse::<Uri>().unwrap())
 }
 
-// [komari] 卡片式面板
-pub async fn komari_index_handler() -> impl IntoResponse {
-    static_handler(&"/komari/index.html".parse::<Uri>().unwrap())
+// [统一首页] /dash 并入首页卡片视图（旧卡片独立页不再单独路由）
+pub async fn dash_redirect_handler() -> Redirect {
+    Redirect::to("/classic?view=cards")
 }
 pub async fn komari_node_handler() -> impl IntoResponse {
     static_handler(&"/komari/node.html".parse::<Uri>().unwrap())

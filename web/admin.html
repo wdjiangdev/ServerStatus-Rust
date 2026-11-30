@@ -8,7 +8,7 @@
 try{ if(sessionStorage.getItem('ssr_token')) document.documentElement.classList.add('authed'); }catch(e){}</script>
 <style>
   *{box-sizing:border-box}
-  body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;max-width:1180px;margin:0 auto;padding:16px 20px;color:#1f2937;background:#f3f4f6}
+  body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;max-width:1760px;margin:0 auto;padding:16px 20px;color:#1f2937;background:#f3f4f6}
   h1{font-size:20px} h2{font-size:16px;margin:0 0 12px}
   input,select,button{padding:8px 10px;font-size:14px;border:1px solid #d1d5db;border-radius:6px;background:#fff;color:#1f2937}
   input:focus,select:focus{outline:2px solid #93c5fd;border-color:#2563eb}
@@ -23,6 +23,8 @@ try{ if(sessionStorage.getItem('ssr_token')) document.documentElement.classList.
   th.sortable{cursor:pointer;user-select:none}
   th.sortable:hover{color:#2563eb}
   td.wrap{white-space:normal;min-width:140px}
+  td.ip{max-width:300px;overflow:hidden;text-overflow:ellipsis}
+  td.labels{max-width:180px;overflow:hidden;text-overflow:ellipsis}
   .table-wrap{overflow-x:auto;margin-top:8px}
   code{background:#f3f4f6;padding:2px 5px;border-radius:4px;word-break:break-all}
   pre{background:#111827;color:#e5e7eb;padding:12px;overflow:auto;white-space:pre-wrap;word-break:break-all;border-radius:8px;font-size:13px}
@@ -201,7 +203,7 @@ try{ if(sessionStorage.getItem('ssr_token')) document.documentElement.classList.
     </div>
     <div class="row">
       <label style="flex:1">提醒文案模板（jinja，可用 host.alias/expire/expire_days/price/billing）<br>
-      <textarea id="e-tpl" rows="2" style="width:100%"></textarea></label>
+      <textarea id="e-tpl" rows="5" style="width:100%;line-height:1.5"></textarea></label>
     </div>
     <div class="row"><button class="primary" onclick="saveExpire()">保存到期设置</button><span class="status" id="st-expire"></span></div>
   </section>
@@ -266,13 +268,13 @@ try{ if(sessionStorage.getItem('ssr_token')) document.documentElement.classList.
     <h2>站点设置</h2>
     <div class="form-grid">
       <div class="field"><label>首页标题</label><input id="s-name" placeholder="留空 = SERVER MONITORING"></div>
-      <div class="field"><label>首页主题</label><select id="s-theme"><option value="default">经典条状（default）</option><option value="komari">卡片面板（komari）</option></select></div>
+      <div class="field"><label>首页默认视图</label><select id="s-theme"><option value="default">条状列表（default）</option><option value="komari">卡片（komari）</option></select></div>
       <div class="field"><label>历史记录</label><select id="s-hist"><option value="1">开</option><option value="0">关</option></select></div>
       <div class="field"><label>历史采样间隔（秒，≥10）</label><input id="s-hist-int" type="number" min="10" step="1"></div>
       <div class="field"><label>历史保留（小时）</label><input id="s-hist-ret" type="number" min="1" step="1"></div>
     </div>
     <div class="row"><button class="primary" onclick="saveSite()">保存站点设置</button><span class="status" id="st-site"></span></div>
-    <p class="muted">首页左上角的大标题。留空恢复默认 SERVER MONITORING；保存后刷新首页就生效，不用重启服务端。主题决定根路径 / 打开的是经典条状页还是卡片面板（两个页面 /classic 与 /dash 始终都能直接访问，经典页顶栏也有「卡片面板」按钮）。</p>
+    <p class="muted">首页左上角的大标题。留空恢复默认 SERVER MONITORING；保存后刷新首页就生效，不用重启服务端。首页已统一为一个页面：上半部分不变，下方节点区可在「条状/卡片」间切换，这里设的是访客首次打开的默认视图（访客自己切换后以其本地选择为准）；/dash 会跳到首页卡片视图。</p>
   </section>
     </main>
   </div>
@@ -437,7 +439,7 @@ function renderHosts(){
     const remark = [x.public_remark?('公开：'+esc(x.public_remark)+(x.show_remark===false?'（首页不显示）':'')):'', x.remark?('私密：'+esc(x.remark)):''].filter(Boolean).join('<br>');
     const bill = (x.price ? esc(x.price)+(x.billing ? '/'+esc(x.billing) : '') : '免费') + '<br><span class="muted">' + (x.expire ? expireCell(x) : '长期') + '</span>';
     const ipCell = (x.ip ? esc(x.ip)+' <button onclick="copyText(\''+x.ip+'\',this)">复制</button>' : '') + (x.ipv6 ? '<br>'+esc(x.ipv6)+' <button onclick="copyText(\''+x.ipv6+'\',this)">复制</button>' : '');
-    return `<tr><td><code title="${esc(x.uuid||'')}">${esc((x.uuid||'').slice(0,8))}</code></td><td><b>${esc(x.name)}</b></td><td>${esc(x.version||'')}</td><td>${esc(x.group||'')}</td><td>${esc(x.location)}</td><td>${ipCell}</td><td>${esc(x.type)}</td><td>${limitCell(x)}</td><td>${bill}</td><td class="wrap">${remark}</td><td>${esc(x.labels)}</td><td>${x.notify?'告警':''} ${x.disabled?'禁用':''} ${x.hidden?'隐藏':''} ${x.show_latency===false?'不显示延迟':''} ${((x.grace_period_secs||0)>0||(x.alert_cpu||0)>0||(x.alert_mem||0)>0||(x.alert_disk||0)>0)?'精细告警':''} ${x.auto_renew===false?'不自动续期':''}</td><td><button onclick='openInstallDialog(${JSON.stringify(x.name)})'>安装</button> <button onclick='editHost(${JSON.stringify(x.name)})'>编辑</button> <button onclick='billHost(${JSON.stringify(x.name)})'>账单</button> <button onclick='delHost(${JSON.stringify(x.name)}, this)'>删除</button></td></tr>`;
+    return `<tr><td><code title="${esc(x.uuid||'')}">${esc((x.uuid||'').slice(0,8))}</code></td><td><b>${esc(x.name)}</b></td><td>${esc(x.version||'')}</td><td>${esc(x.group||'')}</td><td>${esc(x.location)}</td><td class="ip" title="${esc([x.ip,x.ipv6].filter(Boolean).join(' '))}">${ipCell}</td><td>${esc(x.type)}</td><td>${limitCell(x)}</td><td>${bill}</td><td class="wrap">${remark}</td><td class="labels" title="${esc(x.labels)}">${esc(x.labels)}</td><td>${x.notify?'告警':''} ${x.disabled?'禁用':''} ${x.hidden?'隐藏':''} ${x.show_latency===false?'不显示延迟':''} ${((x.grace_period_secs||0)>0||(x.alert_cpu||0)>0||(x.alert_mem||0)>0||(x.alert_disk||0)>0)?'精细告警':''} ${x.auto_renew===false?'不自动续期':''}</td><td><button onclick='openInstallDialog(${JSON.stringify(x.name)})'>安装</button> <button onclick='editHost(${JSON.stringify(x.name)})'>编辑</button> <button onclick='billHost(${JSON.stringify(x.name)})'>账单</button> <button onclick='delHost(${JSON.stringify(x.name)}, this)'>删除</button></td></tr>`;
   }).join('');
 }
 function hostForm(){
