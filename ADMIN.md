@@ -551,3 +551,31 @@ bundle 文件名没变（main.32884401.js），手机直接用了缓存的旧文
 ### 跟进修正（2026-11-30 10:17）
 - 改账号保存后跳回首页：saveAccount 原来 `location.href = '/admin'`（登录卡片），用户说应该回主界面，改成 `location.href = '/'`，提示文案同步改成「正在回首页…」。部署 `8f758fce4094023d2c2571d62622b62771705973acba499b0e97c51c1466804e`（备份 `/opt/ssr-trial/stat_server.bak-20261130-1017`），线上 /admin 已含新跳转，5/5 在线。
 - 安装对话框主机下拉框只显示一个名字：原来选项是 `name (alias)` 两个名，现只显示 alias（没填别名时显示 name）；下拉框的 value 仍是 name，生成的命令不受影响（客户端用 `-u name` 登录）。部署同上，线上已验，预览截图里下拉框显示「SG-arm01」。
+
+## 首页折叠 + 分组高亮修复 + alias 可清空 + 站点标题（2026-11-30 11:05）
+
+### 首页上半部分可折叠（index.html）
+- 统计卡片区 + 网速图包进 `<div id="ssr-info">`；顶栏新增「收起/展开」按钮（#ssr-collapse-btn，跟随系统/EN 按钮后），状态存 localStorage `ssr-info-collapsed`（'1'=收起），applyCollapse() 在进页时恢复；搜索框、分组页签、总数行、节点表收起时仍可见。I18N 键 collapseHide/collapseShow（收起/展开，en: Hide/Show）。
+
+### 分组页签高亮不同步（index.html）
+- 原因：renderTabs() 在分组列表没变时直接 early-return，点页签只改了 window.__ssrGroup（节点过滤正确），`on` class 没从 All 移走。
+- 修：renderTabs 跟踪 lastSel，列表或选中变化都重渲染。
+
+### alias 清掉保存后首页不变（admin.rs + stats.rs + config.rs，三层）
+- 原因有三层：(1) update_host 原来 `if !input.alias.is_empty() { h.alias = input.alias; }`——空 alias 直接忽略，旧值还在；(2) stats.rs 补齐原来 `if !info.alias.is_empty() { stat_t.alias = info.alias; }`——配置 alias 为空时沿用客户端上报的 alias（各客户端启动参数里 --alias 是装机时写死的）；(3) config.rs rebuild_maps() 会把空 alias 回填成 name——apply_config 必走 rebuild_maps 再落盘，所以即使改了 (1)，空 alias 也会被写回 name。
+- 修：(1) update_host 改成 `h.alias = input.alias.clone();`（只有 password 为空才保留旧值）；(2) stats.rs 补齐改成后台 alias 为准：`stat_t.alias = if info.alias.is_empty() { name } else { info.alias }`；(3) rebuild_maps 删掉空 alias 回填 name 的三行（空 alias 就是“没别名”，显示层按 name 兜底）。
+- 本地端到端验证（新 binary + 真客户端/伪造上报，/tmp/aliastest*）：config alias 优先于客户端上报；PUT alias "" 落盘为空；清掉后再上报客户端 alias，stats.json 显示 name 而不是客户端 alias；三项全过。另发现：HostStat JSON 上报的字段名是 proto 名（tcp/udp/process/thread，不是 tcp_count…），custom 是 String 不是对象；真客户端在本机沙箱里启动即 panic（status.rs:313 can't get addr info，沙箱 DNS 问题），所以 stats 侧用伪造上报测。
+- 注意：用户 10:48 那次清 alias 是在旧代码下点的，等于没存，旧 alias 还在配置里。等用户说清的是哪台，再直接改 config.toml（alias = ""）+ restart。
+
+### 站点标题后台可改（复用 site_name）
+- 首页左上角原来是 `SERVER MONITORING` + 副标题 `ServerStatus-Rust`。副标题整个去掉；标题改成从后端取：GET /api/site 新增 `site_title`（site_name 为空时默认 "SERVER MONITORING"，填了就用填的；原 `site_name` 字段不动，/dash 兼容）；首页进页时 fetch /api/site 写 h1#ssr-site-title 并同步 document.title；<title> 静态值也改成 SERVER MONITORING。
+- 后台：GET/PUT /api/admin/site（admin.rs get_site/update_site，JWT；保存即生效，首页刷新就变，不用重启），/admin 侧边栏新增「站点设置」分区（s-name 输入框，留空恢复默认）。
+- 注意：页脚（bundle 渲染的上游链接，文字 "ServerStatus-Rust"）和顶栏 GitHub 链接的仓库地址（wdjiangdev/ServerStatus-Rust）里还有这个字样，这次没动；页面源码 meta keywords/description 里也有。用户要改再说。
+
+### 侧边栏「安装命令」入口去掉（admin.html）
+- 侧边栏里 `<button onclick="openInstallDialog()">安装命令</button>` 删掉；安装对话框仍可从节点列表每行的「安装」按钮打开。sec-install 分区早在安装二合一时已删。
+
+### 部署记录（2026-11-30 11:05）
+- 构建：服务端 release `43c7cbee953ec5b3319183a8bb0f1348a9a3010351d7f6dcce4e8dabf4928079`（commit 89ddcd1，含折叠+分组高亮+alias 三层+站点标题+去掉安装命令入口；?v 未变，bundle 没动）。
+- 部署与验证（2026-11-30 11:05）：备份 `/opt/ssr-trial/stat_server.bak-20261130-1105`；/api/site site_title=SERVER MONITORING；5/5 在线，alias 仍为 5 台原值；线上 /admin 含 sec-site/saveSite、侧边栏已无「安装命令」按钮；线上首页含 ssr-collapse-btn/ssr-site-title、<title>SERVER MONITORING。
+- 真浏览器实测（用户要求：每次改动完上真站验过再汇报）：云浏览器两个环境都连不上 jpsbank:8443（ERR_CONNECTION_REFUSED，站本身是通的，curl 200；此前 8080 也一样，云浏览器到这台主机的非标准端口一直不通）。改用本机真 Chrome + 本地转发代理（/tmp/fwdproxy.py，把 egress 代理认证接过去，Chrome --proxy-server 指它）+ puppeteer-core CDP 驱动，跑 live 站：标题 SERVER MONITORING、页头无 ServerStatus-Rust；点「收起」卡片+网速图消失、按钮变「展开」、页签仍在，再点恢复；点 Oracle 页签高亮移到 Oracle、只剩 4 台 Oracle 节点（JP-greensbank 隐藏），点 All 回到 5 台。全部通过。截图：~/workspace/your_files/ssr-live-home.png、ssr-live-oracle.png。
