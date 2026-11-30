@@ -616,3 +616,46 @@ bundle 文件名没变（main.32884401.js），手机直接用了缓存的旧文
 
 ### 部署记录（2026-11-30 晚，待填）
 - 构建：服务端 release `24f6ff24a1a69a15aabf5ae01e6ba7fd3c44776f739b9b4c1cbe389f43c9d46f`（待提交）。
+
+## 对标 Komari / Mochi：待办清单（2026-11-30 调研）
+
+调研方式：通读本 fork（ADMIN.md + web/ + server/src/）盘点已有功能；GitHub komari-monitor/komari 源码 + 只读查 azjp03 的 komari.db 表结构；GitHub svnmoe/komari-web-mochi 源码。只调研，未动手。
+勘误：fork 已有上下线告警（Event::NodeUp/NodeDown，Telegram/微信/邮件/webhook/日志 5 通道）和到期提醒（[expire_notify]，到期前 7/3/1/0 天+当天及过期后每天），缺的是告警的精细化，不是从零开始。
+落点说明：经典首页是上游 React bundle，只能走 tools/patch_homepage.py 打补丁（目前 41 处，改完升 ?v），贵且脆；/dash、/node、web/admin.html 是自有代码，改动便宜。
+注意：Komari 上游已归档（2026-09-16，后续社区 fork 续命），对标的是归档前最后状态（约 1.5.0）；Mochi 仓库也已归档（svnmoe/komari-web-mochi，最后提交 2026-07-22，v1.1.8）。只借鉴设计，不跟进上游。Mochi 没有“三网延迟行”概念（延迟只在卡内 Ping 面板），我们的三网延迟行是自有特色，保留。
+
+### P0 —— 最值得做
+1. 告警精细化（Komari）：每节点单独开关 + grace_period 宽限期（过滤短暂抖动）；负载阈值告警（CPU/内存/磁盘/网络 + 阈值 + 窗口内超标比例才触发）；流量超限告警（到上限 80% 起报，之后每 +5% 再报）。现只有全局 offline_threshold/notify_interval。改 config.rs（Host 加字段，notify 开关位可复用）+ stats.rs 定时检查 + notifier（复用 5 通道）+ admin.html 节点表单。工作量中（约 1–2 天）。
+2. 到期自动续期（Komari）：在线节点到期后按 billing_cycle 自动顺延 expired_at（严重逾期时修正基准时间防大面积回溯续期）。现只有提醒，没有顺延。改到期检查处（与 expire_notify 同一分钟级循环），config 加总开关默认关。工作量小（半天）。注意：5 台里只有 jpsbank 是付费年付，其余免费/长期，必须默认关、逐节点可关。
+3. /dash 卡片升级成 Mochi Modern 风格（Mochi）：顶部 4px 状态条（在线绿→玉渐变）；卡片背景按负载 tint（>70% 偏橙、>90% 偏红）；离线卡 3px 红实线边框 + 红渐变底 + 45° 红斜纹 + 红辉光；进度条四档配色（≤50% 绿、≤70% 蓝、≤90% 琥珀、>90% 红，渐变填充+辉光）；卡内 Ping 面板 18 根迷你竖条同时表达延迟量级和丢包（纯 CSS，无图表库）。只改 web/komari/* 自有代码，不动 bundle。工作量中（1 天左右）。
+
+### P1 —— 值得做
+4. 首页视图切换器：经典表格 ↔ 卡片（Mochi）：Mochi 有 Modern/Compact/Classic/Detailed/Task/Earth 六视图，桌面和移动端默认视图不同、各记各的选择。现经典表格首页和 /dash 卡片是两个独立入口（web_theme 服务端切换），首页内无切换器。改 web/index.html 加切换按钮（跳 /dash 或反之）+ localStorage 记忆偏好。先只做“表格 ↔ 卡片”两档，别学六档。工作量小–中（半天到 1 天）。
+5. 离线节点沉底 + 搜索增强（Mochi）：Mochi 默认离线节点排后面（主题设置可选前面/原位置/后面）；搜索框 `/` 聚焦、Esc 清空，匹配名字/OS/架构/地区/价格/在线状态关键词，搜索时计数行实时变“找到 N 个”。现首页按配置顺序排，离线混在中间；搜索框已有但无快捷键、无在线状态关键词、无实时计数。搜索增强只改自有部分（便宜）；离线沉底要动 bundle 排序（patch_homepage.py，约 1 天）。
+6. 通知渠道扩展：Bark / ServerChan / Webhook 模板（Komari）：Komari 通知渠道工厂模式可插拔（Telegram、Email、Webhook 支持 GET/POST、自定义头、Basic Auth、body 模板、JS 自定义发送器、Bark、ServerChan），消息模板支持 {{event}}/{{message}}/{{client}}/{{time}} 占位符。现已有 Telegram/微信/邮件/webhook/日志；缺 Bark、ServerChan、Webhook 自定义 body 模板。改 server/src/notifier/。每个渠道半天。先看用户用什么收通知再加，先加其中一个即可。
+7. 历史保留延长 + 滚动聚合（Komari）：Komari 指标库自动 rollup，历史视图 10 分钟到 30 天或任意范围。现历史只留 72 小时（/node 只有 1 小时/6 小时/24 小时/3 天四档）。改 history.rs（保留时长 + 聚合采样）+ node.html 加档位。工作量中（history.json 体积要控制）。先延长到 7 天，不急着上 30 天。
+8. 私有站点模式 + 全局 API Key（Komari）：Komari private_site=true 时访客必须登录才能看任何数据；另有全局 API Key（Authorization: Bearer 调管理接口）和 agent 自动发现密钥（新 agent 自助注册）。现首页和 stats.json 完全公开；后台只有 JWT，没有 API Key。改 config.rs（加两项）+ http.rs（公开接口加守卫）+ admin.html（开关）。工作量小（半天–1 天）。私有模式对公开站有意义；API Key 对以后写脚本/自动化有用。
+
+### P2 —— 可做，不急
+9. StatusBar 统计卡可单独开关 + 30 秒网速迷你折线图（Mochi）：Mochi 首页顶部 6 张小卡（时间、在线数+百分比条、地区数、资产总量、流量总量、网速迷你折线图），右上角齿轮可逐个开关，状态存 localStorage。现已有 5 张固定统计卡 + 网速图（90 点约 3 分钟），但不能逐个开关。改 web/index.html 自有部分。半天。
+10. 强调色切换 + 入场动画（Mochi）：Mochi 导航栏约 27 种 Radix 强调色切换 + 亮/暗/跟随系统；卡片错峰入场（420ms 上浮淡入，每张递增 28ms，prefers-reduced-motion 时禁用）。现暗色模式已有（三态），但无强调色切换；无入场动画。改 web/index.html + /dash 的 CSS 变量。半天。
+11. Detailed 表格列可点击排序（Mochi）：Mochi Detailed 表格全部列头可点击排序（名字/OS/状态/CPU/内存/磁盘/价格/上下行），行可展开看 Ping 图。现经典首页表格是上游 bundle，无排序。改 patch_homepage.py（贵）或只在 /dash 的表格视图里做（便宜）。建议别动 bundle，等以后重做首页再说。
+12. 2FA（Komari）：Komari 支持 TOTP/HOTP 双因素认证，登录和敏感操作都要验证码。现只有账号密码 + JWT 轮换。改 jwt.rs + admin.rs + admin.html 登录框。工作量中（1–2 天，含二维码生成）。单管理员自用、面板不对外暴露时优先级低；以后要把后台放公网再做。
+13. 流量定期报告：日/周/月推送（Komari）：按节点开启日/周/月流量报告推送。现无。改 notifier/ + 定时任务，复用现有通道。半天。用户偏好“只在失败时通知”，定期报告可能反而打扰，先问一句再做。
+
+### P3 —— 有就好，没也行
+14. 节点 tags + weight 排序 + GeoIP 地区自动识别（Komari）：Komari 有 tags 标签、weight 控制首页排序、region 地区（GeoIP 自动识别，可选 ipinfo/mmdb/ip-api/geojs 提供方）。现分组和手动 location 已有；labels 字段已有但首页只用于搜索；无 weight 排序、无 GeoIP。5 台节点用不上，节点多了再说；GeoIP 不建议（多一个外部依赖）。
+15. 登录通知 + 会话列表管理（Komari）：Komari 新会话登录可触发通知；会话存库（user_agent、IP、登录方式、过期时间），后台可查看在线会话、登出即删记录。现无登录通知；JWT 有失效机制但无会话列表。单人使用，意义不大。
+
+### 不建议借鉴
+- 远程终端 / 远程命令执行 / 远程文件管理器 / 共享剪贴板（Komari）：用户 2026-11-29 已明确不要远程终端；要的是只读监控，不是运维通道。
+- 远程切换 agent 版本（Komari）：未逐源码核实；我们客户端靠 GitHub Release + 安装脚本管理版本，已够用。
+- GPU 监控（Komari）：5 台全是无 GPU 的小 VPS，零收益。
+- 插件系统 / 主题市场 + 自定义 head 注入 / JSON-RPC 2.0 统一后端重构 / 多数据库支持 / OAuth-OIDC 单点登录（Komari）：过度工程；单管理员自用面板不需要；自定义 head 是 XSS 面。
+- MCP 端点：第三方 fork（ADA33333）的功能，不是 Komari 原生，对标时别追错对象。
+- Earth 地球视图（Mochi）：依赖 world-atlas 从 jsdelivr CDN 拉数据，离线环境空白；纯炫技。
+- Task 任务视图（Mochi）：单文件 2203 行，含截图导出、快照等重功能，与监控主线无关。
+- 访客审计日志 / CLI 管理命令（Komari）：单人自用，意义不大；配置 + 网页后台已覆盖。
+
+### 最划算的三件套（如果只做三件）
+1. P0 告警精细化（每节点开关 + 宽限期 + 流量/负载阈值）；2. P0 到期自动续期；3. P1 /dash Mochi 风格卡片升级。前两件是功能缺口，第三件是用户已表态喜欢的视觉，且三件都不碰上游 bundle，风险低。
