@@ -493,7 +493,7 @@ if(token){ document.getElementById('login').style.display='none'; document.getEl
 let dlgHost='', lastDlgInstall='';
 function openInstallDialog(name){
   const sel=document.getElementById('d-host-sel');
-  sel.innerHTML=hosts.map(x=>`<option value="${esc(x.name)}">${esc(x.name)}${x.alias?' ('+esc(x.alias)+')':''}</option>`).join('');
+  sel.innerHTML=hosts.map(x=>`<option value="${esc(x.name)}">${esc(x.alias||x.name)}</option>`).join('');
   if(!name || !hosts.some(x=>x.name===name)) name=hosts.length?hosts[0].name:'';
   dlgHost=name;
   sel.value=name;
