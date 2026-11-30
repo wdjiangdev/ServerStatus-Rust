@@ -826,3 +826,15 @@ bundle 文件名没变（main.32884401.js），手机直接用了缓存的旧文
   两行。三列宽约减半，整表 min-content 宽降下来，顺带治好 110rem 铺宽
   后左侧轻微溢出（表 min 宽超容器时居中溢出、左边缘被切）。
 - bundle 缓存戳升 ?v=17；补丁数 43。
+
+## 流量三列恢复横排 + 左侧留白加大（2026-11-30 晚，用户令，提交 5951a1c）
+- uw 上下行版被用户否掉：撤 UW_ORIG→UW_STACKED 补丁，uw 恢复上游横排
+  「in | out」；uwCap 上限行恢复单行「已用/上限 · 百分比」。备注独立列
+  （rmCell）保留不动。补丁数 43→42。
+- 左侧留白：.ssr-wrap 左 padding 16→44px；#root .container 加
+  padding-left:44px（box-sizing:border-box）；表格首列 th/td 再加
+  padding-left:14px；≤640px 时回 16px 不挤手机。1920 实测：无横滚，
+  表 x=124（原 80），节点名与延迟行完整不贴边。
+- bundle 缓存戳升 ?v=18；部署 md5 1c5667a4…，机上验 ?v=18、stats 5/5。
+- e2e report.py 字段名教训：上报 JSON 用 tcp/udp/process/thread（不是
+  *_count），错了服务端回 200 但日志报 missing field、数据不落。
