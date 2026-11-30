@@ -196,7 +196,7 @@
       <div class="field"><label>确认新密码</label><input id="a-confirm" type="password" autocomplete="new-password"></div>
     </div>
     <div class="row"><button class="primary" onclick="saveAccount()">保存账号密码</button><span class="status" id="st-account"></span></div>
-    <p class="muted">改账号或密码都要先填当前密码。新密码至少 6 位。保存后所有已登录的会话立刻失效，需要用新账号密码重新登录；不用重启服务端。</p>
+    <p class="muted">改账号或密码都要先填当前密码。新密码至少 6 位。保存后所有已登录的会话立刻失效，页面自动回首页；再进后台要用新账号密码重新登录，不用重启服务端。</p>
   </section>
     </main>
   </div>
@@ -454,8 +454,8 @@ async function saveAccount(){
   try{
     const j = await api('/api/admin/account', {method:'PUT', body: JSON.stringify({username:user, current_password:cur, new_password:nw})});
     token = ''; sessionStorage.removeItem('ssr_token');
-    setStatus('st-account', (j.message || '已保存') + '，正在跳到登录页…', true);
-    setTimeout(()=>{ location.href = '/admin'; }, 1200);
+    setStatus('st-account', (j.message || '已保存') + '，正在回首页…', true);
+    setTimeout(()=>{ location.href = '/'; }, 1200);
   }catch(e){ setStatus('st-account', '保存失败：'+e.message, false); }
 }
 async function loadRaw(){
