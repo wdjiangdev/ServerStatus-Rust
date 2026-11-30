@@ -761,3 +761,7 @@ bundle 文件名没变（main.32884401.js），手机直接用了缓存的旧文
   期间先把登录框画出来就成了「临时跳转的界面」。修法：<head> 内联脚本在
   首帧前给 <html> 打 authed 类，CSS 据此直接显示面板、隐藏登录框；token
   失效时 loadAll 失败走既有 logout 回登录页。不是多了一道校验，纯渲染时序。
+- 部署记录（追加两件）：提交 5e78c84（admin-panel，gh 核验）；musl 构建
+  部署 greensbank（备份 stat_server.bak-20261130-1520）。排序逻辑 node
+  样本单测通过（到期升/降序、无到期最后、流量占比、名称/位置）；真站
+  /admin 已含 authed 防闪 CSS 与可排序表头，5/5 在线。
