@@ -21,32 +21,13 @@ UW_CAP_DEF = (
     'function uwCap(e,t,n){var u="sum"===e.traffic_limit_type?t+n:Math.max(t,n),'
     'p=e.traffic_limit>0?Math.round(100*u/e.traffic_limit):0;'
     'return (0,Be.jsxs)(Be.Fragment,{children:[uw(e,t,n),'
-    # [2026-11-30 晚] 上限行也拆两行（已用/上限、百分比各一行），跟 uw 的
-    # 上下行数值一起收窄月流量列（原来整列被这一行 95px+ 撑宽）。
-    'e.traffic_limit>0&&(e.online4||e.online6)&&(0,Be.jsxs)("div",{style:{fontSize:"11px",'
-    'color:p>=100?"#f87171":"#9ca3af",textAlign:"center",lineHeight:"1.4"},'
-    'children:[(0,Be.jsx)("div",{children:Kb(u,1,e.si?1:0)+"/"+Kb(e.traffic_limit,1,e.si?1:0)}),'
-    '(0,Be.jsx)("div",{children:p+"%"})]})]})}'
+    'e.traffic_limit>0&&(e.online4||e.online6)&&(0,Be.jsx)("div",{style:{fontSize:"11px",'
+    'color:p>=100?"#f87171":"#9ca3af",textAlign:"center"},'
+    'children:Kb(u,1,e.si?1:0)+"/"+Kb(e.traffic_limit,1,e.si?1:0)+" · "+p+"%"})]})}'
 )
 
-# [2026-11-30 晚] uw 改上下行：月流量/网络/总流量三列原来是「in | out」横排
-# （inline-grid），整表被这三列撑宽、左侧还溢出。改成 ↓in / ↑out 上下两行，
-# 每列宽约减半。dw（展开行用的 "/" 形式）不动。
-UW_ORIG = (
-    'function uw(e,t,n){return t<0&&(t=0),n<0&&(n=0),e.online4||e.online6?'
-    '(0,Be.jsxs)("div",{className:"inline-grid grid-cols-11 items-center space-x-1",'
-    'children:[(0,Be.jsx)("div",{className:"col-span-5 min-w-min text-right",'
-    'children:Kb(t,1,e.si?1:0)}),(0,Be.jsx)("div",{children:"|"}),'
-    '(0,Be.jsx)("div",{className:"col-span-5 min-w-min text-left",'
-    'children:Kb(n,1,e.si?1:0)})]}):(0,Be.jsx)("div",{children:"-"})}'
-)
-UW_STACKED = (
-    'function uw(e,t,n){return t<0&&(t=0),n<0&&(n=0),e.online4||e.online6?'
-    '(0,Be.jsxs)("div",{style:{display:"flex",flexDirection:"column",lineHeight:"1.4"},'
-    'children:[(0,Be.jsx)("div",{children:"\\u2193"+Kb(t,1,e.si?1:0)}),'
-    '(0,Be.jsx)("div",{children:"\\u2191"+Kb(n,1,e.si?1:0)})]}):'
-    '(0,Be.jsx)("div",{children:"-"})}'
-)
+# [2026-11-30 晚] uw 曾改上下行（↓in / ↑out 两行）收窄流量三列，用户看后
+# 令恢复横排原样，已撤：uw 保持上游原文不动，uwCap 上限行也恢复单行。
 
 # 注意：公开备注 + 自由标签（labels 里不带 = 的段，如“500 Mbps”）的显示位置：
 # 2026-11-29 曾从名字格去掉；2026-11-30 先加回名字格（原补丁 #12）、又移到
@@ -151,10 +132,6 @@ PATCHES = [
     # 7. 价格/到期列（对标 Mochi detailed 的 Price 列）：先插 peCell 定义，
     # 再在表头和行里各插一列（硬盘列之后，三网列之前；桌面 lg+ 可见）
     ("function uw(e,t,n){", PE_CELL_DEF + RM_CELL_DEF + "function uw(e,t,n){"),
-    # 7b. uw 上下行（收窄流量三列）：整段替换原 uw 定义。必须排在 #1/#7
-    # 之后（它们往 uw 前插了定义，但锚点 "function uw(e,t,n){" 仍在；
-    # 本锚点是 uw 的完整原文，UW_CAP_DEF/PE_CELL_DEF 里都不含它）。
-    (UW_ORIG, UW_STACKED),
     (HDD_TH_XL_TH, HDD_TH_XL_TH_NEW),
     (HDD_TD_XL_TD, HDD_TD_XL_TD_NEW),
     # 8. 手机最右侧延迟列：上游用 hidden … xl:table-cell 只在 ≥1280px 显示，
