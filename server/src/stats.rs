@@ -48,6 +48,10 @@ pub struct StatsMgr {
     // Last-seen client version per host (StatRequest.version, e.g. "1.8.2").
     // Admin-only, like last_ip.
     last_version: Arc<Mutex<HashMap<String, String>>>,
+    // Latest report per host, keyed by display name (timer thread rebuilds
+    // stats.json from it). Stored on the struct so a rename can move the
+    // entry (rename_stat) instead of leaving a stale offline row.
+    stat_map: Arc<Mutex<HashMap<String, Arc<HostStat>>>>,
 }
 
 impl StatsMgr {
@@ -61,6 +65,7 @@ impl StatsMgr {
             last_ip: Arc::new(Mutex::new(HashMap::new())),
             last_ipv6: Arc::new(Mutex::new(HashMap::new())),
             last_version: Arc::new(Mutex::new(HashMap::new())),
+            stat_map: Arc::new(Mutex::new(HashMap::new())),
         }
     }
 
@@ -101,6 +106,30 @@ impl StatsMgr {
             .lock()
             .ok()
             .and_then(|m| m.get(name).cloned())
+    }
+
+    /// Move a host's live stat entry (plus its admin-only IP/version) from
+    /// the old display name to the new one, so a rename leaves no stale
+    /// offline row and the next report lands on the same entry.
+    /// History is keyed by name and restarts under the new name.
+    pub fn rename_stat(&self, old: &str, new: &str) {
+        if old == new {
+            return;
+        }
+        if let Ok(mut m) = self.stat_map.lock() {
+            if let Some(stat) = m.remove(old) {
+                let mut s = (*stat).clone();
+                s.name = new.to_string();
+                m.insert(new.to_string(), Arc::new(s));
+            }
+        }
+        for map in [&self.last_ip, &self.last_ipv6, &self.last_version] {
+            if let Ok(mut m) = map.lock() {
+                if let Some(v) = m.remove(old) {
+                    m.insert(new.to_string(), v);
+                }
+            }
+        }
     }
 
     /// Replace hosts/groups in place, preserving per-host runtime state
@@ -188,7 +217,7 @@ impl StatsMgr {
         STAT_SENDER.set(stat_tx).unwrap();
         let (notifier_tx, notifier_rx) = sync_channel(512);
 
-        let stat_map: Arc<Mutex<HashMap<String, Arc<HostStat>>>> = Arc::new(Mutex::new(HashMap::new()));
+        let stat_map = self.stat_map.clone();
 
         // stat_rx thread
         thread::spawn({

@@ -85,6 +85,7 @@
     <h2>节点</h2>
     <div class="form-grid">
       <label class="field"><span>name（唯一）</span><input id="h-name" placeholder="如 h1" /></label>
+      <label class="field"><span>uuid（登录身份，改名不变，只读）</span><input id="h-uuid" readonly placeholder="保存后自动生成" /></label>
       <label class="field"><span>密码（留空自动生成）</span><input id="h-pass" placeholder="留空自动生成" /></label>
       <label class="field"><span>展示名 alias</span><input id="h-alias" /></label>
       <label class="field"><span>位置</span><input id="h-loc" placeholder="如 cn" /></label>
@@ -365,6 +366,7 @@ function editHost(name){
   const x = hosts.find(h=>h.name===name); if(!x) return;
   editingName = name;
   document.getElementById('h-name').value=x.name; document.getElementById('h-pass').value='';
+  document.getElementById('h-uuid').value=x.uuid||'';
   document.getElementById('h-alias').value=x.alias||''; document.getElementById('h-loc').value=x.location||'';
   document.getElementById('h-type').value=x.type||''; document.getElementById('h-labels').value=x.labels||'';
   document.getElementById('h-group').value=x.group||'';
@@ -387,7 +389,7 @@ async function delHost(name, btn){
 }
 function clearHostForm(){
   editingName = null;
-  for(const id of ['h-name','h-pass','h-alias','h-loc','h-type','h-labels','h-group','h-remark','h-public-remark','h-expire','h-price','h-billing']) document.getElementById(id).value='';
+  for(const id of ['h-name','h-uuid','h-pass','h-alias','h-loc','h-type','h-labels','h-group','h-remark','h-public-remark','h-expire','h-price','h-billing']) document.getElementById(id).value='';
   document.getElementById('h-limit').value=0; document.getElementById('h-limit-type').value='max';
   document.getElementById('h-month').value=1; document.getElementById('h-notify').checked=true; document.getElementById('h-disabled').checked=false;
   document.getElementById('h-show-remark').checked=true; document.getElementById('h-hidden').checked=false;

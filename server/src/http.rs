@@ -624,6 +624,25 @@ pub async fn report(
         return StatusCode::BAD_REQUEST;
     }
 
+    // [komari] uuid 身份：客户端用 uuid 登录、上报的 name 也是 uuid，这里
+    // 翻成当前显示名再往下走（set_ip/统计/历史都按显示名）。name 登录的
+    // 老客户端、分组客户端照旧（uuid_map 里没有就原样返回）。
+    {
+        let cfg = crate::config_snapshot();
+        if let Some(name) = json_data
+            .as_ref()
+            .and_then(|v| v.get("name"))
+            .and_then(|n| n.as_str())
+        {
+            let display = cfg.resolve_display_name(name);
+            if display != name {
+                if let Some(v) = json_data.as_mut() {
+                    v["name"] = serde_json::Value::String(display);
+                }
+            }
+        }
+    }
+
     if let Some(mgr) = G_STATS_MGR.get() {
         // Record the report source IP (admin-only display, like Komari's
         // backend IP column); the peer address is the node's public IP

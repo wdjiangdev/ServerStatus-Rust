@@ -211,6 +211,18 @@ async fn main() -> Result<(), anyhow::Error> {
         error!("can't parse config");
         process::exit(1);
     };
+    // [komari] uuid 回填：老配置里没 uuid 的主机补一个固定 uuid，写回文件
+    //（只做一次）。之后客户端切到 -u uuid，改名就不用再动客户端。
+    // 云模式没文件可写，uuid 只活在本次进程里。
+    let mut cfg = cfg;
+    if cfg.ensure_uuids() {
+        cfg.rebuild_maps();
+        if !args.cloud {
+            if let Err(e) = cfg.save_to_file(&args.config) {
+                error!("can't save backfilled uuids to {}: {e:?}", &args.config);
+            }
+        }
+    }
     debug!("{}", serde_json::to_string_pretty(&cfg).unwrap());
     let cfg_arc = Arc::new(RwLock::new(cfg));
     let _ = G_CONFIG.set(cfg_arc.clone());

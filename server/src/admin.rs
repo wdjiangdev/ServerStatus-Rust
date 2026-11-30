@@ -45,6 +45,8 @@ where
 {
     let mut next = crate::config_snapshot();
     mutate(&mut next)?;
+    // 没 uuid 的主机（比如原始配置编辑器手加的）在这里补一个，保存时写回文件。
+    next.ensure_uuids();
     next.rebuild_maps();
 
     let path = crate::config_path();
@@ -187,6 +189,8 @@ pub async fn create_host(
     let host = Host {
         name: name.clone(),
         password,
+        // [komari] 新主机直接发固定 uuid，客户端用它登录，改名不影响客户端
+        uuid: Uuid::new_v4().to_string(),
         alias: if input.alias.is_empty() {
             name.clone()
         } else {
@@ -322,9 +326,9 @@ pub async fn update_host(
     Json(input): Json<HostInput>,
 ) -> Response {
     // 改名：路径里的 name 是旧名，body 里的 name 是新名。校验：新名不能
-    // 为空、不能含空格或 /、不能撞上另一台主机的名。注意改名只改后台
-    // 配置，客户端仍用旧名登录——那台机器的客户端须同步改启动参数
-    //（-u 新名）并重启，否则掉线。
+    // 为空、不能含空格或 /、不能撞上另一台主机的名。客户端用固定 uuid
+    // 登录，改名不影响客户端（不用改 -u、不用重启）；显示名一改，后台
+    // 的统计行也跟着搬过去，不留旧名的离线行。
     let new_name = input.name.trim().to_string();
     if new_name.is_empty() {
         return err(StatusCode::BAD_REQUEST, "name 不能为空");
@@ -345,7 +349,7 @@ pub async fn update_host(
         let Some(h) = cfg.hosts.iter_mut().find(|h| h.name == name) else {
             return Err(format!("host `{name}` not found"));
         };
-        h.name = new_name;
+        h.name = new_name.clone();
         if !input.password.is_empty() {
             h.password = input.password;
         }
@@ -370,7 +374,15 @@ pub async fn update_host(
         h.hidden = input.hidden;
         Ok(())
     }) {
-        Ok(cfg) => (StatusCode::OK, Json(json!({ "code": 0, "hosts": cfg.hosts }))).into_response(),
+        Ok(cfg) => {
+            // 改名后把统计行也搬过去（uuid 身份不变，客户端无感）
+            if new_name != name {
+                if let Some(mgr) = crate::G_STATS_MGR.get() {
+                    mgr.rename_stat(&name, &new_name);
+                }
+            }
+            (StatusCode::OK, Json(json!({ "code": 0, "hosts": cfg.hosts }))).into_response()
+        }
         Err(e) => err(StatusCode::NOT_FOUND, &e),
     }
 }
@@ -764,14 +776,20 @@ pub async fn install_cmd(
     if name.is_empty() && gid.is_empty() {
         return err(StatusCode::BAD_REQUEST, "name or gid is required");
     }
-    let (pass, _is_group) = if !gid.is_empty() {
+    // 登录名：主机用固定 uuid（改名不影响客户端），分组用 gid；
+    // 还没 uuid 的老主机（原始配置手加、未重启）先用 name 顶着。
+    let (pass, login, _is_group) = if !gid.is_empty() {
         match cfg.hosts_group.iter().find(|g| g.gid == gid) {
-            Some(g) => (g.password.clone(), true),
+            Some(g) => (g.password.clone(), gid.clone(), true),
             None => return err(StatusCode::NOT_FOUND, &format!("group `{gid}` not found")),
         }
     } else {
         match cfg.hosts.iter().find(|h| h.name == name) {
-            Some(h) => (h.password.clone(), false),
+            Some(h) => (
+                h.password.clone(),
+                if h.uuid.is_empty() { h.name.clone() } else { h.uuid.clone() },
+                false,
+            ),
             None => return err(StatusCode::NOT_FOUND, &format!("host `{name}` not found")),
         }
     };
@@ -786,7 +804,7 @@ pub async fn install_cmd(
     let mut init_url = if !gid.is_empty() {
         format!("{base}/i?pass={pass}&gid={gid}&alias={name}")
     } else {
-        format!("{base}/i?pass={pass}&uid={name}")
+        format!("{base}/i?pass={pass}&uid={login}")
     };
     for key in ["cm", "ct", "cu"] {
         if let Some(v) = params.get(key) {
@@ -818,9 +836,9 @@ pub async fn install_cmd(
         format!("./stat_client -a \"{report_url}\" -g \"{gid}\" -p \"{pass}\" --alias \"{name}\"")
     } else if proto == "grpc" {
         let grpc_addr = cfg.grpc_addr.clone();
-        format!("./stat_client -a \"grpc://{name}:{pass}@{grpc_addr}\" -u \"{name}\"")
+        format!("./stat_client -a \"grpc://{login}:{pass}@{grpc_addr}\" -u \"{login}\"")
     } else {
-        format!("./stat_client -a \"{report_url}\" -u \"{name}\" -p \"{pass}\"")
+        format!("./stat_client -a \"{report_url}\" -u \"{login}\" -p \"{pass}\"")
     };
     (
         StatusCode::OK,

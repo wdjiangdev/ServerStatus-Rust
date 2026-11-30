@@ -586,6 +586,33 @@ bundle 文件名没变（main.32884401.js），手机直接用了缓存的旧文
 - 用户问 name 能不能改：以前 update_host 直接拒（renaming not supported），表单提示也写着“改名不支持，删了重建”。现支持：点“编辑”把一行填进表单，改 name 字段保存就是改名。
 - 前端：新增 `editingName`（正在改的那台旧名）；editHost 置它，clearHostForm 清它；saveHost 有 editingName 时 PUT 到旧名（body 里带新名），否则 POST 新建；提示文案改成改名说明 + 客户端同步提醒。
 - 后端：update_host 校验新名（不能为空、不能含空格或 /、不能撞上另一台主机的名，错了 400），通过后 `h.name = new_name` 再走 apply_config（rebuild_maps 按新名重建 hosts_map，不用重启）。
-- 关键后果：改名只改后台配置，客户端仍用旧名登录——那台机器的客户端须同步改启动参数（-u 新名）并重启，否则旧名上报直接 401 拒收、节点掉线；旧名历史曲线留在 history.json 里 72 小时过期。
+- 关键后果（已过期，见下一节 UUID 身份）：2026-11-30 晚改成 UUID 身份后，改名不再影响客户端——客户端用固定 uuid 登录，改名只改显示名，统计行也跟着搬过去，不留旧名的离线行。旧名历史曲线留在 history.json 里 72 小时过期（history 仍按 name 存，改名后新名下重新开始记）。
 - 本地端到端验证（新 binary，/tmp/renametest）：改名成功、旧名消失新名出现、alias 保留；重名/空格/空名全 400；旧名上报 401、新名上报 200、stats.json 里是新名带原 alias。全过。
 - 部署：构建 `00bf082f59df05f236792a208b97a55ffd383ebf429564f39cb0b2d2371c4ded`（commit 11dea47），备份 `/opt/ssr-trial/stat_server.bak-20261130-1123`；线上 /admin 含 editingName 与新提示、旧提示已无；5/5 在线，5 台名字未变（没动任何一台的真名）。真浏览器复查首页：标题 SERVER MONITORING、11 行、5 台全在。
+
+## UUID 身份（2026-11-30 晚，Komari 式）
+
+### 为什么改
+- 用户问“不能同步吗？komari 里是怎么实现的”。实测了 Komari：clients 表主键是 uuid，另有一列 token（唯一），name 只是显示字段；客户端启动只带 `-e 地址 -t token`，根本不知道自己的名字；后台改名只改库里 name 一列，客户端无感。
+- 我们之前是 name + password 当登录身份，客户端 `-u 名字`，改名等于换登录名，必须手动改客户端。改成 Komari 那种：每个主机一个固定 uuid，客户端 `-u uuid` 登录，name 只做显示。
+
+### 实现（server only，客户端二进制不用动）
+- config.rs：Host 加 `uuid`（serde default ""，老配置读进来为空）；Config 加 `uuid_map: uuid -> name`（skip 序列化，rebuild_maps 里建）；`auth()` 先按 name 查，查不到再按 uuid_map 翻成 name 验密码（双登录兼容，老客户端/老安装命令照旧）；新增 `resolve_display_name(id)`（uuid 翻显示名，name/分组/未知原样返回）；新增 `ensure_uuids()`（给没 uuid 的主机补一个，只生成不写文件）。
+- rebuild_maps：建 uuid_map；from_str 不再另写一份地图逻辑（改调 rebuild_maps），顺手修了从 from_str 里把空 alias 又填回 name 的问题——之前 alias 清掉保存后，重启会从 from_str 这条路被写回 name（rebuild_maps 那份 11:05 已修，from_str 这份漏了）。
+- main.rs 启动回填：加载后 `ensure_uuids()`，有补的就 rebuild_maps + save_to_file 写回（只做一次，文件模式才写；云模式 uuid 只活在进程里）。
+- apply_config：ensure_uuids + rebuild_maps（后台表单新建/编辑的主机，uuid 保存时写回）。create_host：新建直接发 `Uuid::new_v4()`。update_host：不碰 uuid（HostInput 也没有 uuid 字段，改不掉）；改名后调新增的 `StatsMgr::rename_stat(old, new)` 把统计行搬过去（stat_map 的 key + entry.name + last_ip/last_ipv6/last_version 都改名），不留旧名离线行；月流量计数在改名时按新名重新打基线（last_network_in==0 时只快照不计差值，不会炸出一个虚高值；kr2arm02 有 500GB 上限，改它名会丢当月已用显示，注意）。
+- http.rs report()：json_data 的 name 是 uuid 时翻成当前显示名再往下走（set_ip/统计/历史都按显示名）。grpc.rs report() 同样处理（先取 peer IP 再 into_inner 翻名）。
+- admin.rs install_cmd：登录名改用 uuid（`uid={uuid}`、`-u "{uuid}"`，grpc 的 `-a "grpc://{uuid}:{pass}@..."` 也一样）；还没 uuid 的老主机（原始配置手加、未重启）回退到 name。init_client 不用动（它直接用传进来的 uid 参数）。admin.html 节点表单加只读 uuid 字段（编辑时显示，清空时清掉；hostForm 不读它，保存改不了 uuid）。
+- 注意：history 仍按 name 存（history.json），改名后新名下重新开始记，旧名曲线 72 小时过期——和 Komari 按 uuid 存不一样，这次没改。
+- 注意：原始配置编辑器手加的主机，文件里没 uuid，内存里也没有；下次重启时 main 回填才有 uuid，重启前装客户端会拿到 `-u name`（回退逻辑），双登录兼容所以装完也能用，重启后 uuid 固定下来、再装才发 uuid。
+
+### 本地验证（新 binary，/tmp/uuid_test.py，全过）
+- 启动回填：没 uuid 的测试配置，启动后文件里 5 台全有 uuid（v4 格式，各不相同）。
+- 双登录：name 登录上报 200；uuid 登录上报 200，stats.json 里是显示名 h1 不是 uuid。
+- 改名：h1 → h1new 后 uuid 登录仍 200，stats 只有 h1new（rename_stat 生效，无旧名离线行），旧名登录 401，uuid 没变。
+- 安装命令：h1new 的 direct_cmd 是 `-u "<uuid>"`、init_url 是 `uid=<uuid>`，不再含 name 当登录名。
+- 新建 h3：自动发 uuid（201）。alias 清空后重启：文件里 alias 仍是 ""（from_str 的回填已修）。
+- 另：真客户端在本机沙箱里启动即 panic（status.rs:313 can't get addr info，沙箱 DNS 问题），所以 stats 侧用伪造 JSON 上报测（字段名是 proto 名 tcp/udp/process/thread，custom 是 String）。
+
+### 部署记录（2026-11-30 晚，待填）
+- 构建：服务端 release `24f6ff24a1a69a15aabf5ae01e6ba7fd3c44776f739b9b4c1cbe389f43c9d46f`（待提交）。

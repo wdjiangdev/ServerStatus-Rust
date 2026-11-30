@@ -20,26 +20,28 @@ pub struct ServerStatusSrv {}
 #[tonic::async_trait]
 impl ServerStatus for ServerStatusSrv {
     async fn report(&self, request: Request<StatRequest>) -> Result<Response<server_status::Response>, Status> {
+        let peer_ip = request.remote_addr().map(|a| a.ip().to_string());
+        let mut req = request.into_inner();
+        // [komari] uuid 身份：客户端用 uuid 登录、上报的 name 也是 uuid，这里
+        // 翻成当前显示名再往下走（同 HTTP 上报路径）。
+        {
+            let cfg = config_snapshot();
+            req.name = cfg.resolve_display_name(&req.name);
+        }
         if let Some(mgr) = G_STATS_MGR.get() {
             // Record the report source IP (admin-only display), like the HTTP path.
-            if let Some(peer) = request.remote_addr() {
-                mgr.set_ip(&request.get_ref().name, peer.ip().to_string());
+            if let Some(ip) = peer_ip {
+                mgr.set_ip(&req.name, ip);
             }
             // Client-reported outbound public IPv6 (admin-only display).
-            {
-                let req = request.get_ref();
-                if !req.ipv6.is_empty() {
-                    mgr.set_ipv6(&req.name, req.ipv6.clone());
-                }
+            if !req.ipv6.is_empty() {
+                mgr.set_ipv6(&req.name, req.ipv6.clone());
             }
             // Client version (admin-only display).
-            {
-                let req = request.get_ref();
-                if !req.version.is_empty() {
-                    mgr.set_version(&req.name, req.version.clone());
-                }
+            if !req.version.is_empty() {
+                mgr.set_version(&req.name, req.version.clone());
             }
-            match serde_json::to_value(request.get_ref()) {
+            match serde_json::to_value(&req) {
                 Ok(v) => {
                     let _ = mgr.report(v);
                 }

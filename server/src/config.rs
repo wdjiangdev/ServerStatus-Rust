@@ -41,6 +41,10 @@ fn default_ping_cu() -> String {
 pub struct Host {
     pub name: String,
     pub password: String,
+    // [komari] 固定身份 uuid：客户端用它登录（-u uuid），name 只做显示。
+    // 改名不改 uuid，客户端不用动。老配置没 uuid 的，启动/保存时自动补并写回。
+    #[serde(default = "Default::default")]
+    pub uuid: String,
     #[serde(default = "Default::default")]
     pub alias: String,
     #[serde(default = "Default::default")]
@@ -323,6 +327,11 @@ pub struct Config {
     #[serde(skip_serializing, skip_deserializing)]
     pub hosts_map: HashMap<String, Host>,
 
+    // uuid -> name（登录身份映射；rebuild_maps 里建。客户端用 uuid 登录，
+    // 上报的 name 是 uuid 时按它翻成当前显示名）
+    #[serde(skip_serializing, skip_deserializing)]
+    pub uuid_map: HashMap<String, String>,
+
     #[serde(skip_serializing, skip_deserializing)]
     pub hosts_group_map: HashMap<String, HostGroup>,
 }
@@ -332,7 +341,36 @@ impl Config {
         if let Some(o) = self.hosts_map.get(user) {
             return pass.eq(o.password.as_str());
         }
+        // uuid 登录（Komari 式）：uuid -> name 再验密码。改名后客户端
+        // 拿 uuid 照样能登录；name 登录保留作兼容（老客户端/老安装命令）。
+        if let Some(name) = self.uuid_map.get(user) {
+            if let Some(o) = self.hosts_map.get(name) {
+                return pass.eq(o.password.as_str());
+            }
+        }
         false
+    }
+
+    /// 把上报/登录用的身份（uuid 或 name）翻成当前显示名；
+    /// 分组客户端与未知身份原样返回。
+    pub fn resolve_display_name(&self, id: &str) -> String {
+        if let Some(name) = self.uuid_map.get(id) {
+            return name.clone();
+        }
+        id.to_string()
+    }
+
+    /// 给没 uuid 的主机补一个固定 uuid（改名/重启都不变）。
+    /// 只生成、不写文件；写回由调用方（main 启动回填 / apply_config 保存）做。
+    pub fn ensure_uuids(&mut self) -> bool {
+        let mut changed = false;
+        for host in self.hosts.iter_mut() {
+            if host.uuid.is_empty() {
+                host.uuid = Uuid::new_v4().to_string();
+                changed = true;
+            }
+        }
+        changed
     }
     pub fn group_auth(&self, gid: &str, pass: &str) -> bool {
         if let Some(o) = self.hosts_group_map.get(gid) {
@@ -351,11 +389,12 @@ impl Config {
         serde_json::to_value(self).map_err(anyhow::Error::new)
     }
 
-    /// Rebuild hosts_map / hosts_group_map from hosts / hosts_group.
-    /// Same rules as from_str: alias defaults to name, monthstart clamped,
-    /// weight derived from position.
+    /// Rebuild hosts_map / hosts_group_map / uuid_map from hosts / hosts_group.
+    /// from_str 直接调它（不再另写一份地图逻辑；之前那份重复逻辑还会把
+    /// 空 alias 又填回 name）。monthstart 钳制、weight 按位置算。
     pub fn rebuild_maps(&mut self) {
         self.hosts_map = HashMap::new();
+        self.uuid_map = HashMap::new();
         for (idx, host) in self.hosts.iter_mut().enumerate() {
             host.pos = idx;
             // 注意：alias 为空时不要在这里填成 name——空 alias 就是“没别名”，
@@ -370,6 +409,9 @@ impl Config {
             host.last_network_in = 0;
             host.last_network_out = 0;
             self.hosts_map.insert(host.name.clone(), host.clone());
+            if !host.uuid.is_empty() {
+                self.uuid_map.insert(host.uuid.clone(), host.name.clone());
+            }
         }
         self.hosts_group_map = HashMap::new();
         for (idx, group) in self.hosts_group.iter_mut().enumerate() {
@@ -405,41 +447,21 @@ impl Config {
 
 pub fn from_str(content: &str) -> Option<Config> {
     let mut o = toml::from_str::<Config>(content).unwrap();
-    o.hosts_map = HashMap::new();
-
-    for (idx, host) in o.hosts.iter_mut().enumerate() {
-        host.pos = idx;
-        if host.alias.is_empty() {
-            host.alias = host.name.clone();
-        }
+    // 到期日：标签里的 ndd 没写进 expire 字段时补上（只补一次，写回文件后就有了）
+    for host in o.hosts.iter_mut() {
         if host.expire.is_empty() {
             host.expire = label_value(&host.labels, "ndd");
         }
-        if host.monthstart < 1 || host.monthstart > 31 {
-            host.monthstart = 1;
-        }
-        host.weight = 10000_u64 - idx as u64;
-        o.hosts_map.insert(host.name.clone(), host.clone());
     }
-
-    for (idx, group) in o.hosts_group.iter_mut().enumerate() {
+    for group in o.hosts_group.iter_mut() {
         if group.expire.is_empty() {
             group.expire = label_value(&group.labels, "ndd");
         }
-        group.pos = idx;
-        group.weight = (10000 - (1 + idx) * 100) as u64;
-        o.hosts_group_map.insert(group.gid.clone(), group.clone());
     }
-
-    if o.offline_threshold < 30 {
-        o.offline_threshold = 30;
-    }
-    if o.notify_interval < 30 {
-        o.notify_interval = 30;
-    }
-    if o.group_gc < 30 {
-        o.group_gc = 30;
-    }
+    // 地图/权重/uuid_map 都由 rebuild_maps 统一建（和 apply_config 同一条路）。
+    // 之前这里另有一份重复逻辑，还会把空 alias 又填回 name，导致后台
+    // “去掉 alias 保存”在重启后失效。
+    o.rebuild_maps();
 
     // [komari] 后台保存配置后自动重启时, 沿用之前随机生成的账号密码
     if o.admin_user.as_ref().is_none_or(String::is_empty) {
